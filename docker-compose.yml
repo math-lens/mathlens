@@ -1,0 +1,18 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: mathlens
+      POSTGRES_PASSWORD: mathlens
+      POSTGRES_DB: mathlens
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U mathlens" ]
+      interval: 5s
+      retries: 10
+volumes:
+  pgdata:

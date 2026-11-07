@@ -41,3 +41,9 @@ yarn-error.log*
 next-env.d.ts
 
 test-output.log
+
+# uploaded user files
+/uploads/
+
+# keep the example env file
+!.env.example
