@@ -8,7 +8,7 @@ export default function MyPage() {
   const [editing, setEditing] = useState(false);
   const [nickname, setNickname] = useState('김철수');
   const [email, setEmail] = useState('');
-  const [stats, setStats] = useState({ documents: 0, searches: 0, bookmarks: 0 });
+  const [stats, setStats] = useState({ documents: 0, searches: 0, bookmarks: 0, mastered_concepts: 0 });
 
   useEffect(() => {
     authFetch('/api/users/me')
@@ -59,10 +59,14 @@ export default function MyPage() {
                 )}
 
                 {/* 통계 */}
-                <div className="grid grid-cols-2 gap-4 mt-4">
+                <div className="grid grid-cols-3 gap-3 mt-4">
                   <div className="bg-[#F5F0EB] rounded-xl p-4 text-center">
                     <p className="text-2xl font-bold text-[#534AB7]">{stats.documents}</p>
                     <p className="text-xs text-gray-400 mt-1">총 문서 수</p>
+                  </div>
+                  <div className="bg-[#E1F5EE] rounded-xl p-4 text-center">
+                    <p className="text-2xl font-bold text-[#0F6E56]">{stats.mastered_concepts}</p>
+                    <p className="text-xs text-gray-500 mt-1">정복한 개념</p>
                   </div>
                   <div className="bg-[#F5F0EB] rounded-xl p-4 text-center">
                     <p className="text-2xl font-bold text-[#534AB7]">{stats.searches}</p>

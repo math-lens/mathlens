@@ -30,6 +30,7 @@ interface Props {
   dimNodes?: string[];
   pathNodes?: string[];
   bridgeNodes?: string[];
+  masteredNodes?: string[];   // 정복한 노드 ID 목록
   onNodeClick?: (node: Node) => void;
   lensMode?: boolean;
 }
@@ -53,6 +54,7 @@ export default function KnowledgeGraph({
   dimNodes = [],
   pathNodes = [],
   bridgeNodes = [],
+  masteredNodes = [],
   onNodeClick,
   lensMode = false,
 }: Props) {
@@ -154,12 +156,14 @@ export default function KnowledgeGraph({
         if (lensMode && dimNodes.includes(d.id)) return '#F1EFE8';
         if (bridgeNodes.includes(d.id)) return '#EF9F27';
         if (highlightNodes.includes(d.id)) return '#D85A30';
+        if (masteredNodes.includes(d.id)) return '#0F6E56'; // 정복: 초록
         return CATEGORY_COLORS[d.category] || CATEGORY_COLORS.default;
       })
       .attr('fill-opacity', (d) => lensMode && dimNodes.includes(d.id) ? 0.4 : 1)
       .attr('stroke', (d) => {
         if (bridgeNodes.includes(d.id)) return '#BA7517';
         if (highlightNodes.includes(d.id)) return '#993C1D';
+        if (masteredNodes.includes(d.id)) return '#0A4F3D'; // 정복: 진한 초록 테두리
         return 'white';
       })
       .attr('stroke-width', 2);
@@ -184,7 +188,7 @@ export default function KnowledgeGraph({
     });
 
     return () => { simulation.stop(); };
-  }, [nodes, edges, highlightNodes, dimNodes, pathNodes, bridgeNodes, lensMode]);
+  }, [nodes, edges, highlightNodes, dimNodes, pathNodes, bridgeNodes, lensMode, masteredNodes]);
 
   return (
     <svg

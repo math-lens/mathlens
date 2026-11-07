@@ -3,6 +3,7 @@
 import { useState, useEffect, Suspense } from 'react';
 import Sidebar from '@/components/Sidebar';
 import KnowledgeGraph from '@/components/KnowledgeGraph';
+import QuizModal from '@/components/QuizModal';
 import { authFetch } from '@/lib/token';
 import { useSearchParams } from 'next/navigation';
 
@@ -56,6 +57,13 @@ function AnalysisContent() {
   const [pathNodes, setPathNodes] = useState<string[]>([]);
   const [bridgeNodes, setBridgeNodes] = useState<string[]>([]);
   const [selectedNode, setSelectedNode] = useState<typeof SAMPLE_NODES[0] | null>(null);
+  const [masteredNodes, setMasteredNodes] = useState<string[]>([]);
+  const [quizData, setQuizData] = useState<{
+    quizId: number;
+    conceptName: string;
+    questions: { id: number; question: string; options: string[] }[];
+  } | null>(null);
+  const [quizLoading, setQuizLoading] = useState(false);
 
   const searchParams = useSearchParams();
   const documentId = searchParams.get('id');
@@ -77,6 +85,26 @@ function AnalysisContent() {
       })
       .catch(() => {});
   }, [documentId]);
+
+  // 정복 노드 목록 조회 (그래프 노드가 바뀔 때마다 갱신)
+  const fetchMasteredNodes = () => {
+    if (graphNodes.length === 0) return;
+    Promise.all(
+      graphNodes.map((n) =>
+        authFetch(`/api/concepts/${n.id}/mastery`)
+          .then((r) => r.json())
+          .then((d) => (d.mastered ? n.id : null))
+          .catch(() => null)
+      )
+    ).then((results) => {
+      setMasteredNodes(results.filter((id): id is string => id !== null));
+    });
+  };
+
+  useEffect(() => {
+    fetchMasteredNodes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [graphNodes]);
 
   const handleLensQuery = () => {
     if (!query.trim()) return;
@@ -123,6 +151,32 @@ function AnalysisContent() {
     setBridgeNodes([]);
     setQuery('');
     setSelectedNode(null);
+  };
+
+  // 퀴즈 시작
+  const handleStartQuiz = async () => {
+    if (!selectedNode) return;
+    setQuizLoading(true);
+    try {
+      const res = await authFetch('/api/quizzes', {
+        method: 'POST',
+        body: JSON.stringify({ concept_id: selectedNode.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.message || '퀴즈 생성에 실패했습니다.');
+        return;
+      }
+      setQuizData({
+        quizId: data.quiz_id,
+        conceptName: data.concept_name,
+        questions: data.questions,
+      });
+    } catch {
+      alert('네트워크 오류가 발생했습니다.');
+    } finally {
+      setQuizLoading(false);
+    }
   };
 
   return (
@@ -210,6 +264,7 @@ function AnalysisContent() {
                   dimNodes={dimNodes}
                   pathNodes={pathNodes}
                   bridgeNodes={bridgeNodes}
+                  masteredNodes={masteredNodes}
                   onNodeClick={handleNodeClick}
                   lensMode={lensMode}
                 />
@@ -219,10 +274,23 @@ function AnalysisContent() {
                 <div className="mt-3 p-3 bg-[#EEEDFE] rounded-xl">
                   <p className="text-sm font-medium text-[#534AB7]">
                     📍 {selectedNode.name} 선택됨
+                    {masteredNodes.includes(selectedNode.id) && (
+                      <span className="ml-2 text-xs bg-[#E1F5EE] text-[#0F6E56] px-2 py-0.5 rounded-full">
+                        ✅ 정복
+                      </span>
+                    )}
                   </p>
                   <p className="text-xs text-gray-500 mt-0.5">
                     카테고리: {selectedNode.category} · 연결된 개념들이 강조되었습니다
                   </p>
+                  <button
+                    onClick={handleStartQuiz}
+                    disabled={quizLoading}
+                    className="mt-2 text-xs bg-[#534AB7] text-white px-3 py-1.5 rounded-lg
+                               hover:bg-[#3C3489] transition-colors disabled:opacity-50"
+                  >
+                    {quizLoading ? '문제 생성 중...' : '📝 퀴즈 시작'}
+                  </button>
                 </div>
               )}
             </div>
@@ -266,6 +334,20 @@ function AnalysisContent() {
           </div>
         </div>
       </main>
+
+      {/* 퀴즈 모달 */}
+      {quizData && (
+        <QuizModal
+          quizId={quizData.quizId}
+          conceptName={quizData.conceptName}
+          questions={quizData.questions}
+          onClose={() => setQuizData(null)}
+          onMastered={() => {
+            fetchMasteredNodes();
+            setQuizData(null);
+          }}
+        />
+      )}
     </div>
   );
 }
