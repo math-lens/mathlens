@@ -36,6 +36,10 @@ export async function GET(req: NextRequest) {
       'SELECT COUNT(*) FROM bookmarks WHERE user_id = $1',
       [user.userId]
     );
+    const masteredCount = await pool.query(
+      'SELECT COUNT(*) FROM concept_mastery WHERE user_id = $1 AND mastered = true',
+      [user.userId]
+    );
 
     return NextResponse.json({
       id: profile.id,
@@ -46,6 +50,7 @@ export async function GET(req: NextRequest) {
         documents: parseInt(docsCount.rows[0].count),
         searches: parseInt(searchCount.rows[0].count),
         bookmarks: parseInt(bookmarkCount.rows[0].count),
+        mastered_concepts: parseInt(masteredCount.rows[0].count),
       },
     });
   } catch (error) {
