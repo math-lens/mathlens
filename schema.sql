@@ -30,6 +30,18 @@ CREATE TABLE math_concepts (
   embedding   vector(1024)          -- Voyage 임베딩 차원, 분석 단계에서 채움
 );
 
+CREATE TABLE concept_mastery (
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id             UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  concept_id          UUID NOT NULL REFERENCES math_concepts(id) ON DELETE CASCADE,
+  mastered            BOOLEAN NOT NULL DEFAULT false,
+  total_attempts      INT NOT NULL DEFAULT 0,
+  best_score          NUMERIC NOT NULL DEFAULT 0,
+  daily_mastery_count INT NOT NULL DEFAULT 0,
+  last_attempt_date   DATE,
+  UNIQUE (user_id, concept_id)
+);
+
 CREATE TABLE concept_relations (
   id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   from_concept_id UUID NOT NULL REFERENCES math_concepts(id) ON DELETE CASCADE,

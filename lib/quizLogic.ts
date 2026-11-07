@@ -11,9 +11,9 @@ export interface MasteryRecord {
   last_attempt_date: string | null; // 'YYYY-MM-DD' 또는 null
 }
 
-/** 오늘 날짜를 'YYYY-MM-DD' 형식으로 반환 (테스트에서 주입 가능) */
-export function todayString(): string {
-  return new Date().toISOString().slice(0, 10);
+export function todayString(now: Date = new Date()): string {
+  // 'sv-SE' 로캘은 YYYY-MM-DD 형식으로 출력된다
+  return now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
 }
 
 /**
