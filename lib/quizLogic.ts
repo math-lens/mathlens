@@ -1,5 +1,7 @@
 // lib/quizLogic.ts
 // 순수 로직 함수 — DB 의존 없이 테스트 가능하도록 분리
+// 정복은 "한 번이라도 통과한 이력"으로 정의한다. 이후 실패해도 유지하고,
+// 현재 숙련도는 best_score와 total_attempts로 보완한다.
 
 import { PASS_THRESHOLD, DAILY_MASTERY_LIMIT } from './quizConstants';
 

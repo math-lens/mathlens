@@ -105,7 +105,7 @@ ${conceptDescription ? `설명: ${conceptDescription}` : ''}
       'anthropic-version': '2023-06-01',
     },
     body: JSON.stringify({
-      model: 'claude-3-5-haiku-20241022',
+      model: 'claude-haiku-5-5',
       max_tokens: 2048,
       messages: [{ role: 'user', content: prompt }],
     }),
