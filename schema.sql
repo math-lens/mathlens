@@ -1,7 +1,7 @@
 CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE users (
-  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  id            SERIAL PRIMARY KEY,
   email         TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   nickname      TEXT NOT NULL,
@@ -9,20 +9,20 @@ CREATE TABLE users (
 );
 
 CREATE TABLE documents (
-  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   title       TEXT NOT NULL,
   file_path   TEXT NOT NULL,
   file_type   TEXT NOT NULL,
   domain      TEXT NOT NULL DEFAULT 'math',
   status      TEXT NOT NULL DEFAULT 'pending'
-              CHECK (status IN ('pending','processing','completed','failed')),
+              CHECK (status IN ('pending','analyzing','done','failed')),
   uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE math_concepts (
-  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  document_id UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  id          SERIAL PRIMARY KEY,
+  document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
   name        TEXT NOT NULL,
   category    TEXT,
   description TEXT,
@@ -79,24 +79,24 @@ CREATE INDEX IF NOT EXISTS idx_quiz_attempts_quiz   ON quiz_attempts(quiz_id, us
 CREATE INDEX IF NOT EXISTS idx_concept_mastery_user ON concept_mastery(user_id);
 
 CREATE TABLE concept_relations (
-  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  from_concept_id UUID NOT NULL REFERENCES math_concepts(id) ON DELETE CASCADE,
-  to_concept_id   UUID NOT NULL REFERENCES math_concepts(id) ON DELETE CASCADE,
+  id              SERIAL PRIMARY KEY,
+  from_concept_id INTEGER NOT NULL REFERENCES math_concepts(id) ON DELETE CASCADE,
+  to_concept_id   INTEGER NOT NULL REFERENCES math_concepts(id) ON DELETE CASCADE,
   relation_type   TEXT NOT NULL,
   weight          REAL NOT NULL DEFAULT 1
 );
 
 CREATE TABLE bookmarks (
-  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  document_id UUID NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (user_id, document_id)
 );
 
 CREATE TABLE search_logs (
-  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id     UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  id          SERIAL PRIMARY KEY,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   query       TEXT NOT NULL,
   search_type TEXT NOT NULL,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
