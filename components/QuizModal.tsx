@@ -50,7 +50,8 @@ export default function QuizModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const allAnswered = selected.every((s) => s !== null);
+  const allAnswered =
+    selected.length > 0 && selected.every((s) => s !== null);
 
   const handleSubmit = async () => {
     if (!allAnswered) return;

@@ -341,10 +341,9 @@ function AnalysisContent() {
           quizId={quizData.quizId}
           conceptName={quizData.conceptName}
           questions={quizData.questions}
-          onClose={() => setQuizData(null)}
+          onClose={() => { setQuizData(null); fetchMasteredNodes(); }}
           onMastered={() => {
             fetchMasteredNodes();
-            setQuizData(null);
           }}
         />
       )}

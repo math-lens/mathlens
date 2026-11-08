@@ -1,4 +1,4 @@
-// app/api/quizzes/[quizId]/submit/route.ts
+// app/api/quizzes/[parsedQuizId]/submit/route.ts
 // POST /api/quizzes/[quizId]/submit — 채점
 // 정답과 해설은 제출 후에만 클라이언트에 반환한다.
 
@@ -18,11 +18,31 @@ export async function POST(
 
   try {
     const { quizId } = await params;
-    const body = await req.json();
+    const parsedQuizId = parseInt(quizId, 10);
+    if (isNaN(parsedQuizId) || parsedQuizId <= 0) {
+      return NextResponse.json(
+        { message: '퀴즈를 찾을 수 없습니다.' },
+        { status: 404 }
+      );
+    }
+
+    let body: { answers?: unknown };
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { message: '잘못된 JSON 형식입니다.' },
+        { status: 400 }
+      );
+    }
     const { answers } = body;
 
-    // 입력 검증
-    if (!Array.isArray(answers) || answers.length !== QUIZ_QUESTION_COUNT) {
+    // 입력 검증 (3개의 0~3 범위 정수 배열)
+    if (
+      !Array.isArray(answers) ||
+      answers.length !== QUIZ_QUESTION_COUNT ||
+      answers.some((a) => typeof a !== 'number' || !Number.isInteger(a) || a < 0 || a > 3)
+    ) {
       return NextResponse.json(
         { message: `answers는 ${QUIZ_QUESTION_COUNT}개의 숫자 배열이어야 합니다.` },
         { status: 400 }
@@ -70,7 +90,7 @@ export async function POST(
     try {
       await pool.query(
         'INSERT INTO quiz_attempts (quiz_id, user_id, answers, score) VALUES ($1, $2, $3, $4)',
-        [quizId, user.userId, answers, score]
+        [parsedQuizId, user.userId, answers, score]
       );
     } catch (dbError: unknown) {
       const pgError = dbError as { code?: string };

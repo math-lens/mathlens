@@ -144,4 +144,25 @@ describe('Claude 응답 파싱 - 단위 테스트', () => {
     expect(() => extractTextAndParse(content)).toThrow(QuizParseError);
     expect(() => extractTextAndParse(content)).toThrow(/문제 형식이 올바르지 않습니다/);
   });
+
+  it('배열 내 요소가 null 또는 원시값인 경우 QuizParseError를 throw', () => {
+    const invalidJson = JSON.stringify([null]);
+    const content = [{ type: 'text', text: invalidJson }];
+    expect(() => extractTextAndParse(content)).toThrow(QuizParseError);
+    expect(() => extractTextAndParse(content)).toThrow(/문제 형식이 올바르지 않습니다/);
+  });
+
+  it('answer_index가 0~3 범위를 벗어난 경우 QuizParseError를 throw', () => {
+    const invalidJson = JSON.stringify([
+      {
+        question: '정상 질문',
+        options: ['1', '2', '3', '4'],
+        answer_index: 5,
+        explanation: '설명',
+      },
+    ]);
+    const content = [{ type: 'text', text: invalidJson }];
+    expect(() => extractTextAndParse(content)).toThrow(QuizParseError);
+    expect(() => extractTextAndParse(content)).toThrow(/문제 형식이 올바르지 않습니다/);
+  });
 });

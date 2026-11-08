@@ -14,11 +14,18 @@ export async function GET(
 
   try {
     const { conceptId } = await params;
+    const parsedConceptId = parseInt(conceptId, 10);
+    if (isNaN(parsedConceptId) || parsedConceptId <= 0) {
+      return NextResponse.json(
+        { message: '개념을 찾을 수 없습니다.' },
+        { status: 404 }
+      );
+    }
 
     // 개념 존재 확인 (본인 문서 또는 공개 개념 모두 허용)
     const conceptResult = await pool.query(
       'SELECT id FROM math_concepts WHERE id = $1',
-      [conceptId]
+      [parsedConceptId]
     );
 
     if (conceptResult.rows.length === 0) {
@@ -33,7 +40,7 @@ export async function GET(
       `SELECT mastered, best_score, total_attempts
        FROM concept_mastery
        WHERE user_id = $1 AND concept_id = $2`,
-      [user.userId, conceptId]
+      [user.userId, parsedConceptId]
     );
 
     if (masteryResult.rows.length === 0) {

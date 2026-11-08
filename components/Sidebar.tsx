@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
 
   const menuItems = [
     { href: '/search', label: '통합 검색', icon: '🔍' },
@@ -72,7 +73,7 @@ export default function Sidebar() {
           onClick={() => {
             localStorage.removeItem('access_token');
             localStorage.removeItem('refresh_token');
-            window.location.href = '/login';
+            router.push('/login');
           }}
           className="w-full flex items-center gap-2 px-2 py-2 rounded-lg hover:bg-red-50 transition-colors mt-1"
         >

@@ -13,10 +13,19 @@ export async function POST(req: NextRequest) {
   if (!user) return unauthorized();
 
   try {
-    const body = await req.json();
+    let body: { concept_id?: unknown };
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { message: '잘못된 JSON 형식입니다.' },
+        { status: 400 }
+      );
+    }
     const { concept_id } = body;
+    const parsedConceptId = parseInt(String(concept_id), 10);
 
-    if (!concept_id) {
+    if (!concept_id || isNaN(parsedConceptId) || parsedConceptId <= 0) {
       return NextResponse.json(
         { message: 'concept_id는 필수입니다.' },
         { status: 400 }
@@ -29,7 +38,7 @@ export async function POST(req: NextRequest) {
        FROM math_concepts mc
        JOIN documents d ON d.id = mc.document_id
        WHERE mc.id = $1 AND d.user_id = $2`,
-      [concept_id, user.userId]
+      [parsedConceptId, user.userId]
     );
 
     if (conceptResult.rows.length === 0) {
@@ -47,7 +56,7 @@ export async function POST(req: NextRequest) {
     // DB 저장 (정답 포함)
     const insertResult = await pool.query(
       'INSERT INTO quizzes (user_id, concept_id, questions) VALUES ($1, $2, $3) RETURNING id',
-      [user.userId, concept_id, JSON.stringify(questions)]
+      [user.userId, parsedConceptId, JSON.stringify(questions)]
     );
 
     const quizId = insertResult.rows[0].id;

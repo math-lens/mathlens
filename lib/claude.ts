@@ -54,10 +54,10 @@ function extractTextAndParse(content: Array<{ type: string; text?: string }>): Q
   const questions = parsed as QuizQuestion[];
   for (const q of questions) {
     if (
-      typeof q.question !== 'string' ||
+      !q || typeof q !== 'object' || typeof q.question !== 'string' ||
       !Array.isArray(q.options) ||
       q.options.length !== 4 ||
-      typeof q.answer_index !== 'number' ||
+      q.options.some((opt) => typeof opt !== 'string') || typeof q.answer_index !== 'number' || !Number.isInteger(q.answer_index) || q.answer_index < 0 || q.answer_index > 3 ||
       typeof q.explanation !== 'string'
     ) {
       throw new QuizParseError('문제 형식이 올바르지 않습니다.');

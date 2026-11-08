@@ -72,3 +72,54 @@
 - 수정 내용: `migrations/001_quiz_tables.sql`을 복구하여 새 데이터베이스 마이그레이션 실행 가능하도록 처리
 - 재검증: `Test-Path migrations/001_quiz_tables.sql` 확인 (True)
 - 유형: DB·마이그레이션
+
+
+### E-6. 퀴즈 정복 달성 시 결과 및 해설 화면 즉시 언마운트 버그
+- 발생 시점: 프론트엔드 연동 심층 코드 감사
+- 재현 조건: 사용자가 퀴즈를 2문제 이상 맞추어 정복 조건을 달성하고 제출한 경우
+- 에러 메시지:
+  ```
+  (UI 오류) 점수 결과, 정복 축하 메시지, 문제별 정답 및 해설을 읽지 못하고 모달이 강제 종료됨
+  ```
+- 원인: `app/analysis/page.tsx`의 `onMastered` 콜백에서 `fetchMasteredNodes()` 호출과 함께 `setQuizData(null)`을 호출하여, 학생이 제출 직후 결과 화면을 보기도 전에 모달 컴포넌트가 언마운트됨
+- 수정 내용: `onMastered`에서는 그래프 상태 갱신(`fetchMasteredNodes()`)만 수행하고 모달 닫기(`setQuizData(null)`)는 학생이 '닫기' 버튼을 눌렀을 때의 `onClose` 핸들러에서만 실행하도록 수정
+- 재검증: `app/analysis/page.tsx` 및 `components/QuizModal.tsx` 상호작용 흐름 검증
+- 유형: UI·UX
+
+### E-7. API 파라미터 및 본문 정수 유효성 검증 누락으로 인한 PostgreSQL 500 에러 취약점
+- 발생 시점: API 라우트 예외 처리 감사
+- 재현 조건: 비정상 요청(예: `POST /api/quizzes/abc/submit`, `GET /api/concepts/invalid/mastery`, `answers: [-1, 99, null]`) 인입 시
+- 에러 메시지:
+  ```
+  error: invalid input syntax for type integer: "abc" (code: 22P02)
+  HTTP 500 Internal Server Error 반환
+  ```
+- 원인: URL 파라미터(`quizId`, `conceptId`) 및 body 값(`concept_id`, `answers` 배열 요소)을 정수 변환 및 유효성 검사 없이 직접 PostgreSQL 쿼리 파라미터로 바인딩하여 22P02 DB 문법 에러 및 500 반환
+- 수정 내용: `parseInt(..., 10)` 및 `Number.isInteger`, 범위 검사(`0 <= answer <= 3`)를 추가하여 유효하지 않은 파라미터에 대해 404/400 Bad Request를 명확히 반환하고, `req.json()` 문법 오류 시 400 반환
+- 재검증: `__tests__/integration/quiz.test.ts`에 비정상 ID 및 범위 초과 answer 제출에 대한 400/404 케이스 추가 후 Jest 통과
+- 유형: API·입력검증
+
+### E-8. Claude 파싱 시 null 요소 및 answer_index 범위 초과 런타임 오류
+- 발생 시점: Claude API 파싱 단위 테스트 감사
+- 재현 조건: LLM 응답 JSON 배열에 `null`이 포함되거나 `answer_index`가 0~3 범위를 벗어난 경우
+- 에러 메시지:
+  ```
+  TypeError: Cannot read properties of null (reading 'question')
+  ```
+- 원인: `lib/claude.ts`의 `extractTextAndParse` 루프에서 `q`의 null 가드 및 `answer_index` 0~3 정수 범위 검사가 누락되어 TypeError가 발생하거나 잘못된 인덱스가 DB에 저장될 위험
+- 수정 내용: `!q || typeof q !== 'object'`, `q.options.some((opt) => typeof opt !== 'string')`, `!Number.isInteger(q.answer_index) || q.answer_index < 0 || q.answer_index > 3` 조건을 추가하여 안전하게 `QuizParseError`를 throw하도록 수정
+- 재검증: `__tests__/unit/claudeParsing.test.ts`에 null 원소 및 범위 초과 answer_index 테스트 케이스 추가 후 전체 통과 확인
+- 유형: 파싱·예외처리
+
+### E-9. Next.js ESLint 클라이언트 네비게이션 경고 및 토큰 SSR 안전성 보완
+- 발생 시점: `npm run lint` 정적 분석 실행 시
+- 재현 조건: `npm run lint` 실행
+- 에러 메시지:
+  ```
+  components/Sidebar.tsx: warning Do not use `window.location.href` to navigate to internal Next.js pages. Use useRouter().push() instead.
+  lib/token.ts: warning Do not use `window.location.href` to navigate to internal Next.js pages.
+  ```
+- 원인: 클라이언트 컴포넌트 내부에서 내부 라우트 이동 시 `useRouter` 대신 `window.location.href`를 직접 할당하여 Next.js 권장 규칙 위반 및 SSR 환경 `window` 접근 안전성 결여
+- 수정 내용: `Sidebar.tsx`에서 `useRouter().push('/login')`으로 변경하고, `lib/token.ts`에 `typeof window !== 'undefined'` 가드 적용
+- 재검증: `npm run lint` 실행 결과 0 warnings, 0 errors 달성
+- 유형: 린트·SSR안전성

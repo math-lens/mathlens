@@ -405,6 +405,32 @@ describe('Quiz & Mastery API - 통합 테스트', () => {
       const data2 = await res2.json();
       expect(data2.message).toContain('이미 제출한 퀴즈입니다');
     });
+
+    it('answers에 유효하지 않은 값(음수, 범위 초과) 포함 시 400 Bad Request 반환', async () => {
+      const req = new NextRequest(`http://localhost:3000/api/quizzes/${testQuizId}/submit`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${user1Token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ answers: [0, 99, 2] }),
+      });
+      const res = await submitQuizHandler(req, { params: Promise.resolve({ quizId: String(testQuizId) }) });
+      expect(res.status).toBe(400);
+    });
+
+    it('숫자가 아닌 quizId 제출 시 404 Not Found 반환', async () => {
+      const req = new NextRequest('http://localhost:3000/api/quizzes/invalid_id/submit', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${user1Token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ answers: [0, 1, 2] }),
+      });
+      const res = await submitQuizHandler(req, { params: Promise.resolve({ quizId: 'invalid_id' }) });
+      expect(res.status).toBe(404);
+    });
   });
 
   describe('가입 → 로그인 → 퀴즈 생성 → 제출 → 정복 상태 확인 종합 시나리오', () => {
