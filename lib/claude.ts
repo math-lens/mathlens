@@ -33,7 +33,12 @@ function extractTextAndParse(content: Array<{ type: string; text?: string }>): Q
   let raw = textBlock.text.trim();
 
   // 코드펜스 제거: ```json ... ``` 또는 ``` ... ```
-  raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  const codeBlockMatch = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (codeBlockMatch) {
+    raw = codeBlockMatch[1].trim();
+  } else {
+    raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  }
 
   let parsed: unknown;
   try {

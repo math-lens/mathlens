@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { verifyToken, unauthorized } from '@/lib/auth';
 import { computeMasteryUpdate } from '@/lib/quizLogic';
-import { QUIZ_QUESTION_COUNT } from '@/lib/quizConstants';
+import { QUIZ_QUESTION_COUNT, PASS_THRESHOLD } from '@/lib/quizConstants';
 import type { QuizQuestion } from '@/lib/claude';
 
 export async function POST(
@@ -85,7 +85,7 @@ export async function POST(
     }
 
     // 숙련도 갱신
-    const passed = score >= 2; // PASS_THRESHOLD (quizConstants에서도 체크하지만 로직 함수가 처리)
+    const passed = score >= PASS_THRESHOLD;
 
     // 현재 mastery 레코드 조회
     const masteryResult = await pool.query(
@@ -124,14 +124,21 @@ export async function POST(
       );
     } else {
       const existing = masteryResult.rows[0];
+      let lastAttemptDateStr: string | null = null;
+      if (existing.last_attempt_date) {
+        if (existing.last_attempt_date instanceof Date) {
+          lastAttemptDateStr = existing.last_attempt_date.toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
+        } else {
+          lastAttemptDateStr = String(existing.last_attempt_date).slice(0, 10);
+        }
+      }
+
       const record = {
         mastered: existing.mastered,
         total_attempts: existing.total_attempts,
         best_score: existing.best_score,
         daily_mastery_count: existing.daily_mastery_count,
-        last_attempt_date: existing.last_attempt_date
-          ? existing.last_attempt_date.toISOString().slice(0, 10)
-          : null,
+        last_attempt_date: lastAttemptDateStr,
       };
       const update = computeMasteryUpdate(record, score);
       mastered = update.mastered;

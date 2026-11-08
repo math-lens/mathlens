@@ -11,17 +11,19 @@ const TYPE_LABELS = [
   { value: 'question', label: '질문' },
 ];
 
-export default function SearchPage() {
-  const [query, setQuery] = useState('');
-  const [type, setType] = useState('concept');
-  const [searched, setSearched] = useState(false);
-  interface SearchResultItem {
+interface SearchResultItem {
   id: string;
   type: string;
   name: string;
   tags?: string[];
   document_id?: string;
 }
+
+export default function SearchPage() {
+  const [query, setQuery] = useState('');
+  const [type, setType] = useState('concept');
+  const [searched, setSearched] = useState(false);
+  
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [bookmarks, setBookmarks] = useState<string[]>([]);
 

@@ -20,10 +20,7 @@ const STATUS_LABEL: { [key: string]: { label: string; color: string; bg: string 
   pending:   { label: '대기 중',   color: '#888888', bg: '#F1EFE8' },
 };
 
-export default function LibraryPage() {
-  const [search, setSearch] = useState('');
-  const [bookmarks, setBookmarks] = useState<string[]>(['1', '2']);
-  interface DocItem {
+interface DocItem {
   id: string;
   title: string;
   status: string;
@@ -31,6 +28,11 @@ export default function LibraryPage() {
   size: string;
   nodes: number;
 }
+
+export default function LibraryPage() {
+  const [search, setSearch] = useState('');
+  const [bookmarks, setBookmarks] = useState<string[]>(['1', '2']);
+  
   const [docs, setDocs] = useState<DocItem[]>([]);
 
   useEffect(() => {

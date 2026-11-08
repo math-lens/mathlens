@@ -47,3 +47,28 @@
 - 수정 내용: 각 컴포넌트 및 테스트에 명시적 인터페이스(`RecentDoc`, `DocItem`, `SearchResultItem` 등) 정의, 미사용 변수 제거, `eslint.config.mjs`에 `scripts/**` ignore 추가
 - 재검증: `npm run lint` (0 errors), `npx tsc --noEmit` (0 errors), `npm test` (28 passing), `npm run build` (success) 모두 통과 확인
 - 유형: 타입·빌드
+
+### E-4. 퀴즈 제출 API 기준값 하드코딩 및 날짜 파싱 오류
+- 발생 시점: API 코드 리뷰 및 심층 감사 중
+- 재현 조건: `app/api/quizzes/[quizId]/submit/route.ts` 실행 시 `existing.last_attempt_date`가 문자열이거나 한국 시간대(KST) Date 객체인 경우
+- 에러 메시지:
+  ```
+  existing.last_attempt_date.toISOString is not a function (문자열인 경우)
+  또는 KST 자정 기준 Date 객체 toISOString() 호출 시 전날 UTC 날짜로 오프셋 변환 버그
+  ```
+- 원인: `last_attempt_date`를 타입 분기 없이 `.toISOString().slice(0, 10)`로 직접 호출하여 타입 불일치 시 런타임 오류가 발생할 수 있고, `score >= 2`가 상수를 참조하지 않고 하드코딩됨
+- 수정 내용: `PASS_THRESHOLD` 상수를 import하여 `score >= PASS_THRESHOLD`로 수정하고, `last_attempt_date`를 `Date` 인스턴스(KST 로캘 변환) 및 `string` 모두 안전하게 지원하도록 수정
+- 재검증: `npm test`, `npx tsc --noEmit` 실행하여 정상 통과 확인
+- 유형: 경계값
+
+### E-5. migrations/001_quiz_tables.sql 마이그레이션 파일 누락
+- 발생 시점: DB 스키마 검증 시
+- 재현 조건: `migrations/001_quiz_tables.sql` 파일 부재 확인
+- 에러 메시지:
+  ```
+  psql: error: migrations/001_quiz_tables.sql: No such file or directory
+  ```
+- 원인: 이전 중복 정리 커밋에서 `schema.sql`에 병합되며 `migrations/001_quiz_tables.sql`이 삭제되었으나, 프로젝트 요구사항 및 `schema.sql` 주석 상 독립 마이그레이션 파일이 필수로 요구됨
+- 수정 내용: `migrations/001_quiz_tables.sql`을 복구하여 새 데이터베이스 마이그레이션 실행 가능하도록 처리
+- 재검증: `Test-Path migrations/001_quiz_tables.sql` 확인 (True)
+- 유형: DB·마이그레이션
