@@ -1,7 +1,6 @@
 // __tests__/integration/quiz.test.ts
 import { NextRequest } from 'next/server';
 import jwt from 'jsonwebtoken';
-import bcrypt from 'bcryptjs';
 
 // 1. Claude API mock (실제 API 호출 금지)
 jest.mock('@/lib/claude', () => {
@@ -53,7 +52,7 @@ interface QuizRow {
   id: number;
   user_id: number;
   concept_id: number;
-  questions: any;
+  questions: unknown;
 }
 interface AttemptRow {
   id: number;
@@ -85,7 +84,7 @@ const dbState = {
 jest.mock('@/lib/db', () => ({
   __esModule: true,
   default: {
-    query: jest.fn().mockImplementation(async (sql: string, params: any[] = []) => {
+    query: jest.fn().mockImplementation(async (sql: string, params: unknown[] = []) => {
       const s = sql.trim().toUpperCase();
 
       // users SELECT
@@ -97,7 +96,7 @@ jest.mock('@/lib/db', () => ({
 
       // users INSERT
       if (s.startsWith('INSERT INTO USERS')) {
-        const [email, password_hash, nickname] = params;
+        const [email, password_hash, nickname] = params as [string, string, string];
         const newUser: UserRow = {
           id: dbState.users.length + 1,
           email,
@@ -150,7 +149,7 @@ jest.mock('@/lib/db', () => ({
         const [quizId, userId, answers, score] = params;
         const exists = dbState.attempts.find((a) => a.quiz_id === Number(quizId) && a.user_id === Number(userId));
         if (exists) {
-          const err: any = new Error('duplicate key value violates unique constraint');
+          const err: Error & { code?: string } = new Error('duplicate key value violates unique constraint');
           err.code = '23505';
           throw err;
         }
@@ -158,7 +157,7 @@ jest.mock('@/lib/db', () => ({
           id: dbState.attempts.length + 1,
           quiz_id: Number(quizId),
           user_id: Number(userId),
-          answers,
+          answers: answers as number[],
           score: Number(score),
         };
         dbState.attempts.push(newAttempt);
@@ -183,7 +182,7 @@ jest.mock('@/lib/db', () => ({
           total_attempts: Number(total_attempts),
           best_score: Number(best_score),
           daily_mastery_count: Number(daily_mastery_count),
-          last_attempt_date: last_attempt_date ? new Date(last_attempt_date) : null,
+          last_attempt_date: last_attempt_date ? new Date(String(last_attempt_date)) : null,
         };
         dbState.mastery.push(newM);
         return { rows: [newM] };
@@ -198,7 +197,7 @@ jest.mock('@/lib/db', () => ({
           target.total_attempts = Number(total_attempts);
           target.best_score = Number(best_score);
           target.daily_mastery_count = Number(daily_mastery_count);
-          target.last_attempt_date = last_attempt_date ? new Date(last_attempt_date) : null;
+          target.last_attempt_date = last_attempt_date ? new Date(String(last_attempt_date)) : null;
         }
         return { rows: target ? [target] : [] };
       }
@@ -294,7 +293,7 @@ describe('Quiz & Mastery API - 통합 테스트', () => {
       expect(data.questions).toHaveLength(3);
 
       // 보안 요구사항: 클라이언트 응답에 정답과 해설 절대 미포함 검증
-      data.questions.forEach((q: any) => {
+      data.questions.forEach((q: { answer_index?: number; explanation?: string; question?: string; options?: string[] }) => {
         expect(q.answer_index).toBeUndefined();
         expect(q.explanation).toBeUndefined();
         expect(q.question).toBeDefined();

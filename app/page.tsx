@@ -7,7 +7,13 @@ import Link from 'next/link';
 
 export default function Home() {
   const [stats, setStats] = useState({ documents: 0, searches: 0, bookmarks: 0 });
-  const [recentDocs, setRecentDocs] = useState<any[]>([]);
+  interface RecentDoc {
+  id: number;
+  title: string;
+  status: string;
+  uploaded_at: string;
+}
+  const [recentDocs, setRecentDocs] = useState<RecentDoc[]>([]);
   const [nickname, setNickname] = useState('');
 
   useEffect(() => {

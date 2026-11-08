@@ -4,7 +4,7 @@ import {
   computeMasteryUpdate,
   MasteryRecord,
 } from '@/lib/quizLogic';
-import { PASS_THRESHOLD, DAILY_MASTERY_LIMIT } from '@/lib/quizConstants';
+import { DAILY_MASTERY_LIMIT } from '@/lib/quizConstants';
 
 describe('Quiz Logic - 단위 테스트', () => {
   describe('정복 판정 경계값 테스트 (test.each)', () => {
@@ -127,12 +127,17 @@ describe('Quiz Logic - 단위 테스트', () => {
     it('같은 퀴즈에 대한 재제출 시 중복 에러(409 상태 코드)를 발생시켜야 함', () => {
       const submittedAttempts = new Set<string>();
 
+      interface CustomError extends Error {
+        statusCode?: number;
+        code?: string;
+      }
+
       function submitQuizAttempt(quizId: number, userId: number) {
         const key = `${quizId}:${userId}`;
         if (submittedAttempts.has(key)) {
-          const err = new Error('이미 제출한 퀴즈입니다.');
-          (err as any).statusCode = 409;
-          (err as any).code = '23505'; // postgres unique violation
+          const err = new Error('이미 제출한 퀴즈입니다.') as CustomError;
+          err.statusCode = 409;
+          err.code = '23505'; // postgres unique violation
           throw err;
         }
         submittedAttempts.add(key);
@@ -146,9 +151,10 @@ describe('Quiz Logic - 단위 테스트', () => {
       expect(() => submitQuizAttempt(101, 1)).toThrow('이미 제출한 퀴즈입니다.');
       try {
         submitQuizAttempt(101, 1);
-      } catch (err: any) {
-        expect(err.statusCode).toBe(409);
-        expect(err.code).toBe('23505');
+      } catch (err: unknown) {
+        const customErr = err as CustomError;
+        expect(customErr.statusCode).toBe(409);
+        expect(customErr.code).toBe('23505');
       }
 
       // 다른 퀴즈는 제출 가능

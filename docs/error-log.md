@@ -33,3 +33,17 @@
 - 수정 내용: `package.json`의 build 스크립트를 안정적인 webpack 번들러 플래그(`next build --webpack`)로 수정
 - 재검증: `npm run build`를 재실행하여 20개 모든 정적/동적 라우트가 성공적으로 번들링 및 정적 생성 완료됨을 확인
 - 유형: 타입·빌드
+
+### E-3. ESLint 및 TypeScript any 타입 및 미사용 변수 오류
+- 발생 시점: 정적 분석 단계에서 `npm run lint` 및 `npx tsc --noEmit` 실행 시
+- 재현 조건: `npm run lint` 실행
+- 에러 메시지:
+  ```
+  __tests__/integration/quiz.test.ts: error Unexpected any. Specify a different type @typescript-eslint/no-explicit-any
+  __tests__/unit/quizLogic.test.ts: error Unexpected any. Specify a different type @typescript-eslint/no-explicit-any
+  scripts/seed.js: error A `require()` style import is forbidden @typescript-eslint/no-require-imports
+  ```
+- 원인: ESLint flat config의 TypeScript 엄격 규칙으로 인해 테스트 및 컴포넌트 코드의 any 타입 및 미사용 변수가 오류로 감지되었고, Node.js 시드 스크립트의 require 구문이 린트 대상에 포함됨
+- 수정 내용: 각 컴포넌트 및 테스트에 명시적 인터페이스(`RecentDoc`, `DocItem`, `SearchResultItem` 등) 정의, 미사용 변수 제거, `eslint.config.mjs`에 `scripts/**` ignore 추가
+- 재검증: `npm run lint` (0 errors), `npx tsc --noEmit` (0 errors), `npm test` (28 passing), `npm run build` (success) 모두 통과 확인
+- 유형: 타입·빌드

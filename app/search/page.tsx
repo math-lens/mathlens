@@ -15,7 +15,14 @@ export default function SearchPage() {
   const [query, setQuery] = useState('');
   const [type, setType] = useState('concept');
   const [searched, setSearched] = useState(false);
-  const [results, setResults] = useState<any[]>([]);
+  interface SearchResultItem {
+  id: string;
+  type: string;
+  name: string;
+  tags?: string[];
+  document_id?: string;
+}
+  const [results, setResults] = useState<SearchResultItem[]>([]);
   const [bookmarks, setBookmarks] = useState<string[]>([]);
 
   const handleSearch = async () => {
@@ -95,7 +102,7 @@ export default function SearchPage() {
               검색 결과 {results.length}건
             </p>
             <div className="flex flex-col gap-3">
-              {results.length > 0 ? results.map((result: any) => (
+              {results.length > 0 ? results.map((result: SearchResultItem) => (
                 <div
                   key={result.id}
                   className="bg-white rounded-2xl p-5 border border-gray-100 hover:border-[#534AB7] transition-colors"

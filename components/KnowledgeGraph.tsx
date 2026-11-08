@@ -188,7 +188,7 @@ export default function KnowledgeGraph({
     });
 
     return () => { simulation.stop(); };
-  }, [nodes, edges, highlightNodes, dimNodes, pathNodes, bridgeNodes, lensMode, masteredNodes]);
+  }, [nodes, edges, highlightNodes, dimNodes, pathNodes, bridgeNodes, lensMode, masteredNodes, onNodeClick]);
 
   return (
     <svg

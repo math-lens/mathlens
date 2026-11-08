@@ -23,13 +23,30 @@ const STATUS_LABEL: { [key: string]: { label: string; color: string; bg: string 
 export default function LibraryPage() {
   const [search, setSearch] = useState('');
   const [bookmarks, setBookmarks] = useState<string[]>(['1', '2']);
-  const [docs, setDocs] = useState<any[]>([]);
+  interface DocItem {
+  id: string;
+  title: string;
+  status: string;
+  date: string;
+  size: string;
+  nodes: number;
+}
+  const [docs, setDocs] = useState<DocItem[]>([]);
 
   useEffect(() => {
     authFetch('/api/documents')
       .then(res => res.json())
       .then(data => {
-        if (data.documents) setDocs(data.documents);
+        if (data.documents) {
+          setDocs(data.documents.map((d: { id: number | string; title: string; status: string; uploaded_at?: string }) => ({
+            id: String(d.id),
+            title: d.title,
+            status: d.status,
+            date: d.uploaded_at ? new Date(d.uploaded_at).toLocaleDateString('ko-KR') : '-',
+            size: '-',
+            nodes: 0,
+          })));
+        }
       })
       .catch(() => {});
       
@@ -38,7 +55,7 @@ export default function LibraryPage() {
       .then(res => res.json())
       .then(data => {
         if (data.bookmarks) {
-          setBookmarks(data.bookmarks.map((b: any) => b.document.id));
+          setBookmarks(data.bookmarks.map((b: { document: { id: string | number } }) => String(b.document.id)));
         }
       })
       .catch(() => {});
