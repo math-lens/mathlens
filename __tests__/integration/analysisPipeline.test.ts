@@ -377,6 +377,42 @@ describe('Document Analysis Pipeline - 통합 테스트', () => {
       expect(doc).toBeDefined();
       expect(doc?.status).toBe('failed');
     });
+
+    it('Claude 응답이 max_tokens로 잘린 경우 구체적 오류와 함께 documents.status가 failed로 갱신되어야 함', async () => {
+      // 1. Claude API mock이 max_tokens 길이 제한 오류를 발생시키도록 설정
+      mockAnalyzeDocumentText.mockRejectedValue(
+        new Error('응답이 길이 제한으로 잘렸습니다. (stop_reason: max_tokens)')
+      );
+
+      // 2. 문서 업로드
+      const formData = new FormData();
+      formData.append(
+        'file',
+        new File(['방대한 수학 문서 내용...'], 'truncated_doc.txt', { type: 'text/plain' })
+      );
+
+      const uploadReq = new NextRequest('http://localhost:3000/api/documents', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${userToken}` },
+        body: formData,
+      });
+
+      const uploadRes = await uploadDocHandler(uploadReq);
+      const uploadData = await uploadRes.json();
+      const docId = uploadData.document_id;
+
+      // 3. 백그라운드 파이프라인 비동기 실패 처리 대기
+      for (let i = 0; i < 20; i++) {
+        const doc = db.documents.find((d) => d.id === docId);
+        if (doc && doc.status === 'failed') break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+
+      // 4. 문서 조회 시 status가 failed인지 확인
+      const doc = db.documents.find((d) => d.id === docId);
+      expect(doc).toBeDefined();
+      expect(doc?.status).toBe('failed');
+    });
   });
 
   describe('runAnalysisPipeline 직접 호출 검증', () => {

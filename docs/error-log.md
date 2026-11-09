@@ -163,3 +163,26 @@
 - 수정 내용: mock 선언에 `analyzeDocument`와 `analyzeDocumentText` 양쪽 모두 추가. 또한 `lib/claude.ts`에서 `analyzeDocumentText = analyzeDocument` alias를 export하여 하위 호환 유지
 - 재검증: `npm test` 실행 결과 전체 73→79개 모두 PASS 확인
 - 유형: 테스트·mock
+
+
+### E-13. Claude 문서 분석 시 max_tokens 초과로 인한 JSON 응답 잘림 및 파싱 실패 오류
+- 발생 시점: 문서 6, 7 분석 파이프라인 실행 중 (이산수학 강의노트 분석 시)
+- 재현 조건: 개념 수가 많고(약 10개 이상) 요약 및 관계가 길어 Claude 응답이 `max_tokens`(기존 4096) 한도에 도달하여 JSON 출력이 도중에 잘려 끝맺음 괄호(`}`)가 누락된 경우
+- 에러 메시지:
+  ```
+  QuizParseError: JSON 파싱 실패: {"summary": [...] ...
+  documents.status = 'failed'
+  ```
+- 원인:
+  1. `analyzeDocument`의 `max_tokens`가 4096으로 제한되어 있어 개념이 10개 이상일 때 토큰 한도를 초과하여 stop_reason='max_tokens'로 JSON 문자열이 잘림
+  2. stop_reason 및 content 블록 타입 로깅이 부재하여 원인 파악이 어려웠음
+  3. 프롬프트 내에 개념명, 설명, 요약 문장 크기 지침이 구체적이지 않아 불필요하게 장문이 생성됨
+- 수정 내용:
+  1. `lib/claude.ts`: `analyzeDocument`의 `max_tokens`를 8192로 상향 (퀴즈 생성용 2048 설정 및 모델명 `claude-haiku-5-5` 유지)
+  2. 응답의 `stop_reason`과 `content` 블록 타입을 서버 로그로 출력 (`[analyzeDocument] stop_reason=..., blocks=[...]`)
+  3. `stop_reason === 'max_tokens'`인 경우 `"응답이 길이 제한으로 잘렸습니다. (stop_reason: max_tokens)"` 구체적 에러로 throw하여 failed 처리
+  4. 파싱 실패 시 응답 원문의 앞 200자, 끝 200자를 로그로 기록 (API 키 및 문서 전문 미포함)
+  5. 프롬프트 출력 크기 지침 추가: 개념 name 15자 이내 짧은 명사구(수식·기호 금지), description 60자 이내 한 문장, summary 2~3문장(문장당 100자 이내), 개념 최대 15개
+  6. 단위 테스트(`__tests__/unit/analyzeDocument.test.ts`) 및 통합 테스트(`__tests__/integration/analysisPipeline.test.ts`)에 max_tokens 절단 감지 및 failed 전환 테스트 추가
+- 재검증: `npm test` 86개 테스트 전체 PASS, `npx tsc --noEmit`, `npm run lint` 통과
+- 유형: LLM·토큰한도·예외처리
