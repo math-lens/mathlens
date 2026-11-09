@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Suspense, useCallback } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import Link from 'next/link';
 import Sidebar from '@/components/Sidebar';
 import KnowledgeGraph from '@/components/KnowledgeGraph';
@@ -28,7 +28,7 @@ function AnalysisContent() {
   const searchParams = useSearchParams();
   const documentId = searchParams.get('id');
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(documentId));
   const [docStatus, setDocStatus] = useState<string | null>(null);
   const [docTitle, setDocTitle] = useState('');
   const [docUploadedAt, setDocUploadedAt] = useState('');
@@ -54,96 +54,135 @@ function AnalysisContent() {
   } | null>(null);
   const [quizLoading, setQuizLoading] = useState(false);
 
-  // 문서 데이터 로드
-  const fetchDocument = useCallback(async () => {
-    if (!documentId) {
-      setLoading(false);
-      return;
-    }
+  // 1. 문서 데이터 로드
+  useEffect(() => {
+    if (!documentId) return;
 
-    try {
-      const res = await authFetch(`/api/documents/${documentId}`);
-      if (res.status === 404) {
-        setDocStatus('not_found');
-        setErrorMessage('문서를 찾을 수 없습니다.');
-        setLoading(false);
-        return;
-      }
-
-      const data = await res.json();
-
-      if (res.status === 202) {
-        // 분석 진행 중 (pending 또는 analyzing)
-        setDocStatus(data.status || 'analyzing');
-        if (data.document?.title) setDocTitle(data.document.title);
-        setLoading(false);
-        return;
-      }
-
-      if (res.ok) {
-        const doc = data.document;
-        setDocStatus(doc?.status || 'done');
-        if (doc?.title) setDocTitle(doc.title);
-        if (doc?.uploaded_at) {
-          const d = new Date(doc.uploaded_at);
-          setDocUploadedAt(`${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')} 분석됨`);
+    authFetch(`/api/documents/${documentId}`)
+      .then(async (res) => {
+        if (res.status === 404) {
+          setDocStatus('not_found');
+          setErrorMessage('문서를 찾을 수 없습니다.');
+          return;
         }
-        setSummary(doc?.summary ?? null);
 
-        if (data.graph) {
-          const rawNodes: AnalysisNode[] = (data.graph.nodes || []).map(
-            (n: { id: number | string; name: string; category?: string; description?: string }) => ({
-              id: String(n.id),
-              name: n.name,
-              category: n.category || '기타',
-              description: n.description || '',
-            })
-          );
-          const rawEdges: AnalysisEdge[] = (data.graph.edges || []).map(
-            (e: { id?: number | string; from: number | string; to: number | string; relation?: string; weight?: number }) => ({
-              id: e.id,
-              from: String(e.from),
-              to: String(e.to),
-              relation: e.relation || 'related',
-              weight: typeof e.weight === 'number' ? e.weight : 0.8,
-            })
-          );
-          setGraphNodes(rawNodes);
-          setGraphEdges(rawEdges);
+        const data = await res.json();
+
+        if (res.status === 202) {
+          // 분석 진행 중 (pending 또는 analyzing)
+          setDocStatus(data.status || 'analyzing');
+          if (data.document?.title) setDocTitle(data.document.title);
+          return;
         }
-      } else {
-        setDocStatus('failed');
-        setErrorMessage(data.message || '문서 정보를 불러오는데 실패했습니다.');
-      }
-    } catch {
-      setDocStatus('error');
-      setErrorMessage('네트워크 오류가 발생했습니다.');
-    } finally {
-      setLoading(false);
-    }
+
+        if (res.ok) {
+          const doc = data.document;
+          setDocStatus(doc?.status || 'done');
+          if (doc?.title) setDocTitle(doc.title);
+          if (doc?.uploaded_at) {
+            const d = new Date(doc.uploaded_at);
+            setDocUploadedAt(`${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')} 분석됨`);
+          }
+          setSummary(doc?.summary ?? null);
+
+          if (data.graph) {
+            const rawNodes: AnalysisNode[] = (data.graph.nodes || []).map(
+              (n: { id: number | string; name: string; category?: string; description?: string }) => ({
+                id: String(n.id),
+                name: n.name,
+                category: n.category || '기타',
+                description: n.description || '',
+              })
+            );
+            const rawEdges: AnalysisEdge[] = (data.graph.edges || []).map(
+              (e: { id?: number | string; from: number | string; to: number | string; relation?: string; weight?: number }) => ({
+                id: e.id,
+                from: String(e.from),
+                to: String(e.to),
+                relation: e.relation || 'related',
+                weight: typeof e.weight === 'number' ? e.weight : 0.8,
+              })
+            );
+            setGraphNodes(rawNodes);
+            setGraphEdges(rawEdges);
+          }
+        } else {
+          setDocStatus('failed');
+          setErrorMessage(data.message || '문서 정보를 불러오는데 실패했습니다.');
+        }
+      })
+      .catch(() => {
+        setDocStatus('error');
+        setErrorMessage('네트워크 오류가 발생했습니다.');
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   }, [documentId]);
 
+  // 2. pending 또는 analyzing 상태일 때 3초마다 폴링하여 완료 감지
   useEffect(() => {
-    fetchDocument();
+    if (!documentId || (docStatus !== 'pending' && docStatus !== 'analyzing')) return;
 
-    // pending 또는 analyzing 상태일 때 3초마다 폴링하여 완료 감지
-    let timer: NodeJS.Timeout | null = null;
-    if (documentId && (docStatus === 'pending' || docStatus === 'analyzing')) {
-      timer = setInterval(() => {
-        fetchDocument();
-      }, 3000);
-    }
-    return () => {
-      if (timer) clearInterval(timer);
-    };
-  }, [documentId, docStatus, fetchDocument]);
+    const timer = setInterval(() => {
+      authFetch(`/api/documents/${documentId}`)
+        .then(async (res) => {
+          if (!res.ok && res.status !== 202) return;
+          const data = await res.json();
+          if (res.status === 200 && data.document?.status === 'done') {
+            setDocStatus('done');
+            if (data.document?.title) setDocTitle(data.document.title);
+            if (data.document?.summary) setSummary(data.document.summary);
+            if (data.graph) {
+              setGraphNodes(
+                (data.graph.nodes || []).map(
+                  (n: { id: number | string; name: string; category?: string; description?: string }) => ({
+                    id: String(n.id),
+                    name: n.name,
+                    category: n.category || '기타',
+                    description: n.description || '',
+                  })
+                )
+              );
+              setGraphEdges(
+                (data.graph.edges || []).map(
+                  (e: { id?: number | string; from: number | string; to: number | string; relation?: string; weight?: number }) => ({
+                    id: e.id,
+                    from: String(e.from),
+                    to: String(e.to),
+                    relation: e.relation || 'related',
+                    weight: typeof e.weight === 'number' ? e.weight : 0.8,
+                  })
+                )
+              );
+            }
+          } else if (data.document?.status === 'failed') {
+            setDocStatus('failed');
+          }
+        })
+        .catch(() => {});
+    }, 3000);
 
-  // 정복 노드 목록 조회 (그래프 노드가 바뀔 때마다 갱신)
-  const fetchMasteredNodes = useCallback(() => {
-    if (graphNodes.length === 0) {
-      setMasteredNodes([]);
-      return;
-    }
+    return () => clearInterval(timer);
+  }, [documentId, docStatus]);
+
+  // 3. 정복 노드 목록 조회 (그래프 노드가 바뀔 때마다 갱신)
+  const refreshMasteredNodes = () => {
+    if (graphNodes.length === 0) return;
+    Promise.all(
+      graphNodes.map((n) =>
+        authFetch(`/api/concepts/${n.id}/mastery`)
+          .then((r) => r.json())
+          .then((d) => (d.mastered ? n.id : null))
+          .catch(() => null)
+      )
+    ).then((results) => {
+      setMasteredNodes(results.filter((id): id is string => id !== null));
+    });
+  };
+
+  useEffect(() => {
+    if (graphNodes.length === 0) return;
     Promise.all(
       graphNodes.map((n) =>
         authFetch(`/api/concepts/${n.id}/mastery`)
@@ -155,10 +194,6 @@ function AnalysisContent() {
       setMasteredNodes(results.filter((id): id is string => id !== null));
     });
   }, [graphNodes]);
-
-  useEffect(() => {
-    fetchMasteredNodes();
-  }, [fetchMasteredNodes]);
 
   // 핵심 키워드 계산 (연결 중심성 기반 상위 8개)
   const keywords = computeKeywords(graphNodes, graphEdges, 8);
@@ -483,10 +518,10 @@ function AnalysisContent() {
           questions={quizData.questions}
           onClose={() => {
             setQuizData(null);
-            fetchMasteredNodes();
+            refreshMasteredNodes();
           }}
           onMastered={() => {
-            fetchMasteredNodes();
+            refreshMasteredNodes();
           }}
         />
       )}

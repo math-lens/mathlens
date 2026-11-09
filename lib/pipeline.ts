@@ -66,6 +66,9 @@ export async function runAnalysisPipeline(documentId: number, text: string): Pro
 
     // 2. Claude API로 개념, 관계, 요약 추출
     const analysis = await analyzeDocumentText(text);
+    if (!analysis || !Array.isArray(analysis.concepts)) {
+      throw new Error('Claude 분석 결과가 올바르지 않습니다.');
+    }
 
     // 3. DB 트랜잭션으로 저장
     const client = await pool.connect();
