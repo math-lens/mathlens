@@ -148,3 +148,18 @@
 - 수정 내용: `loading`의 초기값을 `useState(Boolean(documentId))`로 설정하여 불필요한 동기 `setState`를 제거하고, 비동기 Promise 체이닝(`.then()`, `.finally()`) 내부에서만 상태를 변경하도록 리팩토링
 - 재검증: `npm run lint` 실행 결과 0 errors, 0 warnings 달성
 - 유형: 린트·React19규칙
+
+
+### E-12. 분석 파이프라인 테스트에서 analyzeDocument mock 미적용으로 실제 fetch 호출
+- 발생 시점: `__tests__/integration/analysisPipeline.test.ts` 작성 후 실행 시
+- 재현 조건: `lib/pipeline.ts`에서 import 대상을 `analyzeDocumentText` → `analyzeDocument`로 변경 후 테스트가 기존 mock만 덮어쓴 경우
+- 에러 메시지:
+  ```
+  문서 1 분석 파이프라인 실패: TypeError: fetch failed
+  Expected: "done"
+  Received: "failed"
+  ```
+- 원인: `lib/pipeline.ts`가 `analyzeDocument`를 import하여 사용하는데, 테스트 mock은 `analyzeDocumentText`만 덮어쓰고 있어 실제 fetch가 호출되어 네트워크 오류 발생
+- 수정 내용: mock 선언에 `analyzeDocument`와 `analyzeDocumentText` 양쪽 모두 추가. 또한 `lib/claude.ts`에서 `analyzeDocumentText = analyzeDocument` alias를 export하여 하위 호환 유지
+- 재검증: `npm test` 실행 결과 전체 73→79개 모두 PASS 확인
+- 유형: 테스트·mock
