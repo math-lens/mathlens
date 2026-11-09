@@ -7,6 +7,11 @@
 //   4. API 키는 절대 코드나 로그에 출력하지 않음
 
 import { QUIZ_QUESTION_COUNT } from './quizConstants';
+import {
+  MAX_CONCEPTS_COUNT,
+  MAX_ANALYSIS_TEXT_LENGTH,
+  CLAUDE_TIMEOUT_MS,
+} from './documentConstants';
 
 export class QuizParseError extends Error {
   constructor(message: string) {
@@ -134,40 +139,84 @@ export function parseAnalysisResponse(content: Array<{ type: string; text?: stri
     relations?: unknown;
   };
 
-  const summary = typeof res.summary === 'string' ? res.summary.trim() : '';
+  // 1. summary 파싱: 문자열 또는 문자열 배열(2~3개) 지원, 줄바꿈으로 연결
+  let summary = '';
+  if (Array.isArray(res.summary)) {
+    summary = res.summary
+      .map((item) => (typeof item === 'string' ? item.trim() : ''))
+      .filter((s) => s.length > 0)
+      .join('\n');
+  } else if (typeof res.summary === 'string') {
+    summary = res.summary.trim();
+  }
 
+  // 2. concepts 검증 및 중복 제거
+  // - name: 문자열, 비어있지 않음, 100자 이하
+  // - description: 문자열, 500자 이하
+  // - name 기준 중복 제거
+  // - 최대 MAX_CONCEPTS_COUNT(15개) 제한
   const concepts: ExtractedConcept[] = [];
+  const seenNames = new Set<string>();
+
   if (Array.isArray(res.concepts)) {
     for (const c of res.concepts) {
-      if (c && typeof c === 'object' && typeof c.name === 'string' && c.name.trim()) {
-        concepts.push({
-          name: c.name.trim(),
-          category: typeof c.category === 'string' ? c.category : '기타',
-          description: typeof c.description === 'string' ? c.description : '',
-          page_number: typeof c.page_number === 'number' ? c.page_number : 1,
-        });
-      }
+      if (!c || typeof c !== 'object') continue;
+
+      const name = typeof c.name === 'string' ? c.name.trim() : '';
+      if (!name || name.length > 100) continue;
+
+      const desc = typeof c.description === 'string' ? c.description.trim() : '';
+      if (typeof c.description !== 'undefined' && typeof c.description !== 'string') continue;
+      if (desc.length > 500) continue;
+
+      if (seenNames.has(name)) continue;
+      seenNames.add(name);
+
+      concepts.push({
+        name,
+        category: typeof c.category === 'string' && c.category.trim() ? c.category.trim() : '기타',
+        description: desc,
+        page_number:
+          typeof c.page_number === 'number' && Number.isInteger(c.page_number) && c.page_number > 0
+            ? c.page_number
+            : 1,
+      });
+
+      if (concepts.length >= MAX_CONCEPTS_COUNT) break;
     }
   }
 
+  const validConceptNames = new Set(concepts.map((c) => c.name));
+
+  // 3. relations 검증
+  // - from, to는 반드시 유효한 concepts의 name에 포함되어야 함
+  // - 일치하지 않는 관계 및 자기 루프(from === to)는 버림
+  // - relation_type: 'prerequisite' 또는 'related' (기본 'related')
+  // - weight: 0~1 사이로 제한
   const relations: ExtractedRelation[] = [];
   if (Array.isArray(res.relations)) {
     for (const r of res.relations) {
-      if (
-        r &&
-        typeof r === 'object' &&
-        typeof r.from === 'string' &&
-        typeof r.to === 'string' &&
-        r.from.trim() &&
-        r.to.trim()
-      ) {
-        relations.push({
-          from: r.from.trim(),
-          to: r.to.trim(),
-          relation_type: typeof r.relation_type === 'string' ? r.relation_type : 'related',
-          weight: typeof r.weight === 'number' ? r.weight : 0.8,
-        });
-      }
+      if (!r || typeof r !== 'object') continue;
+
+      const from = typeof r.from === 'string' ? r.from.trim() : '';
+      const to = typeof r.to === 'string' ? r.to.trim() : '';
+
+      if (!from || !to || from === to) continue;
+      if (!validConceptNames.has(from) || !validConceptNames.has(to)) continue;
+
+      const rawType = typeof r.relation_type === 'string' ? r.relation_type.trim().toLowerCase() : '';
+      const relationType = rawType === 'prerequisite' ? 'prerequisite' : 'related';
+
+      let weight = typeof r.weight === 'number' ? r.weight : 0.8;
+      if (isNaN(weight) || weight < 0) weight = 0;
+      if (weight > 1) weight = 1;
+
+      relations.push({
+        from,
+        to,
+        relation_type: relationType,
+        weight,
+      });
     }
   }
 
@@ -228,7 +277,7 @@ ${conceptDescription ? `설명: ${conceptDescription}` : ''}
 }
 
 /** Claude로 문서에서 개념, 관계, 요약(2~3문장)을 추출한다. */
-export async function analyzeDocumentText(text: string): Promise<DocumentAnalysisResult> {
+export async function analyzeDocument(text: string): Promise<DocumentAnalysisResult> {
   const apiKey = process.env.CLAUDE_API_KEY;
   if (!apiKey) {
     throw new Error('CLAUDE_API_KEY가 설정되지 않았습니다.');
@@ -237,23 +286,23 @@ export async function analyzeDocumentText(text: string): Promise<DocumentAnalysi
   const prompt = `당신은 대학 수학 교육 전문가입니다. 아래 문서에서 핵심 수학 개념들과 그들 간의 관계, 그리고 문서 전체를 요약하는 2~3문장을 추출해 JSON 객체로만 응답하세요.
 
 문서 내용:
-${text.slice(0, 8000)}
+${text.slice(0, MAX_ANALYSIS_TEXT_LENGTH)}
 
 출력 형식 (JSON 객체만, 다른 텍스트 없이):
 {
-  "summary": "문서의 핵심 내용을 요약하는 2~3개의 완성된 문장.",
+  "summary": ["문서의 핵심 문장 1", "문서의 핵심 문장 2"],
   "concepts": [
     {
-      "name": "개념명",
+      "name": "개념명 (100자 이하)",
       "category": "수학 분류 (예: 선형대수, 미적분, 이산수학, 확률통계 등)",
-      "description": "개념 설명",
+      "description": "개념 설명 (500자 이하)",
       "page_number": 1
     }
   ],
   "relations": [
     {
-      "from": "선행 또는 출발 개념명",
-      "to": "후행 또는 도착 개념명",
+      "from": "선행 또는 출발 개념명 (concepts의 name과 정확히 일치)",
+      "to": "후행 또는 도착 개념명 (concepts의 name과 정확히 일치)",
       "relation_type": "prerequisite" 또는 "related",
       "weight": 0.8
     }
@@ -261,8 +310,8 @@ ${text.slice(0, 8000)}
 }
 
 규칙:
-- concepts는 최소 2개 이상 추출
-- relations의 from과 to는 반드시 concepts에 포함된 개념명이어야 함
+- concepts는 최대 ${MAX_CONCEPTS_COUNT}개 이내로 추출
+- relations의 from과 to는 반드시 concepts에 포함된 개념명이어야 하며, 서로 다른 개념이어야 함
 - 한국어로 작성`;
 
   const response = await fetch('https://api.anthropic.com/v1/messages', {
@@ -277,6 +326,7 @@ ${text.slice(0, 8000)}
       max_tokens: 4096,
       messages: [{ role: 'user', content: prompt }],
     }),
+    signal: AbortSignal.timeout(CLAUDE_TIMEOUT_MS),
   });
 
   if (!response.ok) {
@@ -286,3 +336,5 @@ ${text.slice(0, 8000)}
   const data = (await response.json()) as { content: Array<{ type: string; text?: string }> };
   return parseAnalysisResponse(data.content);
 }
+
+export const analyzeDocumentText = analyzeDocument;
