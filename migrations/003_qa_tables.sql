@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS answers (
 );
 
 -- 3. Foreign key constraint for accepted_answer_id (SET NULL on answer deletion)
-DO 
+DO $$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint WHERE conname = 'fk_questions_accepted_answer'
@@ -31,7 +31,7 @@ BEGIN
       ADD CONSTRAINT fk_questions_accepted_answer
       FOREIGN KEY (accepted_answer_id) REFERENCES answers(id) ON DELETE SET NULL;
   END IF;
-END ;
+END $$;
 
 -- 4. Question to concept mapping table (concept name, 1 to 3 tags per question)
 CREATE TABLE IF NOT EXISTS question_concepts (
