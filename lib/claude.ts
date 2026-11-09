@@ -290,28 +290,29 @@ ${text.slice(0, MAX_ANALYSIS_TEXT_LENGTH)}
 
 출력 형식 (JSON 객체만, 다른 텍스트 없이):
 {
-  "summary": ["문서의 핵심 문장 1", "문서의 핵심 문장 2"],
+  "summary": ["핵심 문장 1 (100자 이내)", "핵심 문장 2 (100자 이내)"],
   "concepts": [
     {
-      "name": "개념명 (100자 이하)",
+      "name": "개념명 (15자 이내 짧은 명사구, 수식·기호 금지)",
       "category": "수학 분류 (예: 선형대수, 미적분, 이산수학, 확률통계 등)",
-      "description": "개념 설명 (500자 이하)",
+      "description": "60자 이내 한 문장 설명",
       "page_number": 1
     }
   ],
   "relations": [
     {
-      "from": "선행 또는 출발 개념명 (concepts의 name과 정확히 일치)",
-      "to": "후행 또는 도착 개념명 (concepts의 name과 정확히 일치)",
-      "relation_type": "prerequisite" 또는 "related",
+      "from": "출발 개념명 (concepts의 name과 정확히 일치)",
+      "to": "도착 개념명 (concepts의 name과 정확히 일치)",
+      "relation_type": "prerequisite 또는 related",
       "weight": 0.8
     }
   ]
 }
 
 규칙:
-- concepts는 최대 ${MAX_CONCEPTS_COUNT}개 이내로 추출
-- relations의 from과 to는 반드시 concepts에 포함된 개념명이어야 하며, 서로 다른 개념이어야 함
+- summary: 2~3문장, 문장당 100자 이내
+- concepts: 최대 ${MAX_CONCEPTS_COUNT}개, name은 15자 이내 짧은 명사구(수식·기호 사용 금지), description은 60자 이내 한 문장
+- relations의 from과 to는 반드시 concepts에 포함된 개념명과 정확히 일치해야 하며, 서로 다른 개념이어야 함
 - 한국어로 작성`;
 
   const response = await fetch('https://api.anthropic.com/v1/messages', {
@@ -323,7 +324,7 @@ ${text.slice(0, MAX_ANALYSIS_TEXT_LENGTH)}
     },
     body: JSON.stringify({
       model: 'claude-haiku-5-5',
-      max_tokens: 4096,
+      max_tokens: 8192,
       messages: [{ role: 'user', content: prompt }],
     }),
     signal: AbortSignal.timeout(CLAUDE_TIMEOUT_MS),
@@ -333,8 +334,30 @@ ${text.slice(0, MAX_ANALYSIS_TEXT_LENGTH)}
     throw new Error(`Claude API 오류: ${response.status}`);
   }
 
-  const data = (await response.json()) as { content: Array<{ type: string; text?: string }> };
-  return parseAnalysisResponse(data.content);
+  const data = (await response.json()) as {
+    stop_reason?: string;
+    content: Array<{ type: string; text?: string }>;
+  };
+
+  // stop_reason 및 content 블록 타입 로깅 (디버깅용, API 키·문서 전문 미포함)
+  const blockTypes = data.content.map((b) => b.type).join(', ');
+  console.log(`[analyzeDocument] stop_reason=${data.stop_reason ?? 'unknown'}, blocks=[${blockTypes}]`);
+
+  if (data.stop_reason === 'max_tokens') {
+    throw new Error('응답이 길이 제한으로 잘렸습니다. (stop_reason: max_tokens)');
+  }
+
+  try {
+    return parseAnalysisResponse(data.content);
+  } catch (err) {
+    // 파싱 실패 시 응답 원문의 앞 200자, 끝 200자를 로그로 남긴다 (API 키·문서 전문 미포함)
+    const textBlock = data.content.find((b) => b.type === 'text');
+    const raw = textBlock?.text ?? '';
+    console.error(
+      `[analyzeDocument] 파싱 실패 — 앞200: ${raw.slice(0, 200)} ... 끝200: ${raw.slice(-200)}`
+    );
+    throw err;
+  }
 }
 
 export const analyzeDocumentText = analyzeDocument;
