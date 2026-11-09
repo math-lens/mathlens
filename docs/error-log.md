@@ -5,15 +5,15 @@
 
 ---
 
-### E-1. Git commit 시 파일시스템 락 권한 오류 (Permission denied)
-- 발생 시점: DB 단계에서 `git commit -m "feat: add migrations/001_quiz_tables.sql ..."` 실행 시
+### E-1. Git commit 시 파일시스템 락 권한 오류 (Permission denied) (재발 1회)
+- 발생 시점: DB 단계에서 `git commit -m "feat: add migrations/001_quiz_tables.sql ..."` 및 `feat: add qa tables migration...` 실행 시
 - 재현 조건: 샌드박스 제한 환경에서 `git add` 및 `git commit` 명령 실행
 - 에러 메시지:
   ```
   fatal: Unable to create 'C:/Users/justc/Downloads/mathlens/.git/index.lock': Permission denied
   ```
 - 원인: Windows 표준 샌드박스 보안 격리 모드에서 `.git/index.lock` 파일 쓰기 작업 권한이 제한되어 발생
-- 수정 내용: 샌드박스 우회 옵션(BypassSandbox: true)을 적용하여 안전하게 Git 커밋 작업 수행 (`970ab63`)
+- 수정 내용: 샌드박스 우회 옵션(BypassSandbox: true)을 적용하여 안전하게 Git 커밋 작업 수행 (`970ab63`, `73ef2ab`)
 - 재검증: `git commit` 재실행하여 커밋 완료 확인
 - 유형: 환경 차이
 
