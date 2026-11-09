@@ -1,11 +1,37 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { authFetch } from '@/lib/token';
+
+interface BookmarkItem {
+  id: number;
+  created_at: string;
+  document: {
+    id: number;
+    title: string;
+  };
+}
 
 export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
+  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
+
+  useEffect(() => {
+    authFetch('/api/bookmarks')
+      .then((res) => {
+        if (!res.ok) return null;
+        return res.json();
+      })
+      .then((data) => {
+        if (data && Array.isArray(data.bookmarks)) {
+          setBookmarks(data.bookmarks);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const menuItems = [
     { href: '/search', label: '통합 검색', icon: '🔍' },
@@ -46,19 +72,24 @@ export default function Sidebar() {
       <div className="mt-6">
         <p className="text-xs text-gray-400 font-medium mb-2 px-2">즐겨찾기 (최근순)</p>
         <div className="flex flex-col gap-1">
-          {['양자역학의 기초 원리.pdf', '2025 마케팅 트렌드 보고서', '신경망 아키텍처 분석.txt'].map((item) => (
-            <div
-              key={item}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs text-gray-500 hover:bg-gray-50 cursor-pointer truncate"
-            >
-              <span>⭐</span>
-              <span className="truncate">{item}</span>
-            </div>
-          ))}
+          {bookmarks.length === 0 ? (
+            <p className="px-3 py-1.5 text-xs text-gray-400">즐겨찾기가 없습니다</p>
+          ) : (
+            bookmarks.map((b) => (
+              <Link
+                key={b.id}
+                href={`/analysis?id=${b.document.id}`}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs text-gray-600 hover:bg-gray-50 cursor-pointer truncate"
+              >
+                <span>⭐</span>
+                <span className="truncate">{b.document.title}</span>
+              </Link>
+            ))
+          )}
         </div>
       </div>
 
-            {/* 하단 유저 */}
+      {/* 하단 유저 */}
       <div className="mt-auto pt-4 border-t border-gray-100">
         <Link
           href="/mypage"
