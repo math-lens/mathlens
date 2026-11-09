@@ -37,6 +37,7 @@ export default function Sidebar() {
     { href: '/search', label: '통합 검색', icon: '🔍' },
     { href: '/analysis', label: '분석 결과', icon: '📊' },
     { href: '/library', label: '라이브러리', icon: '📁' },
+    { href: '/qa', label: 'Q&A 게시판', icon: '💬' },
   ];
 
   return (

@@ -137,17 +137,18 @@
 - 재검증: `node -e` 인스턴스 검증 및 `__tests__/integration/analysisPipeline.test.ts`를 통한 파이프라인 검증
 - 유형: 라이브러리 호환성
 
-### E-11. React 19 useEffect 내부 동기 setState 호출에 따른 ESLint 린트 에러
-- 발생 시점: `npm run lint` 실행 시
-- 재현 조건: `app/analysis/page.tsx`의 `useEffect` 본문에서 `!documentId` 또는 `graphNodes.length === 0`일 때 동기적으로 `setLoading(false)` 또는 `setMasteredNodes([])`를 호출하는 경우
+### E-11. React 19 useEffect 내부 동기 setState 호출에 따른 ESLint 린트 에러 (재발 1회)
+- 발생 시점: `npm run lint` 실행 시 (프론트엔드 Q&A 페이지 작성 후)
+- 재현 조건: `app/qa/page.tsx` 및 `app/qa/[id]/page.tsx`의 `useEffect` 본문에서 `fetchQuestions` 및 `loadData`를 호출할 때 함수 서두에서 `setLoading(true)` 동기 호출
 - 에러 메시지:
   ```
   Error: Calling setState synchronously within an effect can trigger cascading renders (react-hooks/set-state-in-effect)
+  Avoid calling setState() directly within an effect
   ```
 - 원인: React 19 최신 ESLint 규칙에서 `useEffect` 본문 내 동기 `setState` 호출을 폭포수 렌더링(cascading render) 원인으로 엄격히 금지함
-- 수정 내용: `loading`의 초기값을 `useState(Boolean(documentId))`로 설정하여 불필요한 동기 `setState`를 제거하고, 비동기 Promise 체이닝(`.then()`, `.finally()`) 내부에서만 상태를 변경하도록 리팩토링
-- 재검증: `npm run lint` 실행 결과 0 errors, 0 warnings 달성
-- 유형: 린트·React19규칙
+- 수정 내용: `useEffect` 내부에서 동기적 `setLoading(true)`를 호출하지 않고 비동기 fetch 체이닝(`.then()`, `.finally()`) 내부에서만 상태를 변경하도록 리팩토링하고, 수동 재호출용 `refreshQuestions`, `refreshData`로 분리
+- 재검증: `npm run lint` 재실행하여 0 errors, 0 warnings 통과 확인
+- 유형: 타입·빌드
 
 
 ### E-12. 분석 파이프라인 테스트에서 analyzeDocument mock 미적용으로 실제 fetch 호출
