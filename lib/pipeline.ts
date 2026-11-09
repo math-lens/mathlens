@@ -2,16 +2,20 @@
 // 문서 분석 파이프라인: 텍스트 추출 -> Claude 개념/관계/요약 추출 -> DB 저장 -> 상태 갱신
 
 import pool from '@/lib/db';
-import { analyzeDocumentText } from '@/lib/claude';
+import { analyzeDocument } from '@/lib/claude';
 
 /**
  * 인메모리 파일 버퍼로부터 텍스트를 추출한다.
  * 디스크에 파일을 쓰거나 읽지 않고 메모리 버퍼만 사용한다.
  */
 export async function extractTextFromFileBuffer(buffer: Buffer, fileType: string): Promise<string> {
+  if (!buffer || buffer.length === 0) {
+    return '';
+  }
+
   const ext = fileType.toLowerCase().replace(/^\./, '');
 
-  if (ext === 'txt') {
+  if (ext === 'txt' || ext === 'md') {
     return buffer.toString('utf-8');
   }
 
@@ -23,7 +27,7 @@ export async function extractTextFromFileBuffer(buffer: Buffer, fileType: string
         const parser = new pdfModule.PDFParse({ data: buffer });
         try {
           const res = await parser.getText();
-          if (res && typeof res.text === 'string' && res.text.trim()) {
+          if (res && typeof res.text === 'string') {
             return res.text;
           }
         } finally {
@@ -38,18 +42,14 @@ export async function extractTextFromFileBuffer(buffer: Buffer, fileType: string
         }
       }
     } catch (pdfErr) {
-      console.warn('pdf-parse 추출 중 경고:', pdfErr);
+      console.warn('pdf-parse 추출 중 경고:', pdfErr instanceof Error ? pdfErr.message : String(pdfErr));
     }
 
-    // 텍스트 추출 폴백 (PDF 스트림 내 텍스트 블록 검색)
-    const raw = buffer.toString('utf-8');
-    if (raw.trim()) {
-      return raw;
-    }
     return '';
   }
 
-  return buffer.toString('utf-8');
+  // 지원하지 않는 파일 형식은 빈 문자열 반환
+  return '';
 }
 
 /**
@@ -65,7 +65,7 @@ export async function runAnalysisPipeline(documentId: number, text: string): Pro
     await pool.query("UPDATE documents SET status = 'analyzing' WHERE id = $1", [documentId]);
 
     // 2. Claude API로 개념, 관계, 요약 추출
-    const analysis = await analyzeDocumentText(text);
+    const analysis = await analyzeDocument(text);
     if (!analysis || !Array.isArray(analysis.concepts)) {
       throw new Error('Claude 분석 결과가 올바르지 않습니다.');
     }
@@ -114,11 +114,14 @@ export async function runAnalysisPipeline(documentId: number, text: string): Pro
       client.release();
     }
   } catch (error) {
-    console.error(`문서 ${documentId} 분석 파이프라인 실패:`, error);
+    // API 키나 문서 전문은 절대 로그에 남기지 않음
+    const errMsg = error instanceof Error ? error.message : String(error);
+    console.error(`문서 ${documentId} 분석 파이프라인 실패: ${errMsg}`);
     try {
       await pool.query("UPDATE documents SET status = 'failed' WHERE id = $1", [documentId]);
     } catch (updateErr) {
-      console.error(`실패 상태 갱신 오류 (${documentId}):`, updateErr);
+      const updateErrMsg = updateErr instanceof Error ? updateErr.message : String(updateErr);
+      console.error(`실패 상태 갱신 오류 (${documentId}): ${updateErrMsg}`);
     }
   }
 }

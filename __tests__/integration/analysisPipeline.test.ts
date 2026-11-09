@@ -9,6 +9,7 @@ jest.mock('@/lib/claude', () => {
   const actual = jest.requireActual('@/lib/claude');
   return {
     ...actual,
+    analyzeDocument: (...args: unknown[]) => mockAnalyzeDocumentText(...args),
     analyzeDocumentText: (...args: unknown[]) => mockAnalyzeDocumentText(...args),
   };
 });
