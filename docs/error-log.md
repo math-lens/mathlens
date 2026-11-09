@@ -201,3 +201,17 @@
 - 수정 내용: `(s.includes('WHERE Q.ID = $1') || s.includes('WHERE ID = $1'))`로 괄호 및 독립 조건 분리 수정, 비인증 파라미터 테스트에 명시적 인증 토큰 부여 (`e1931b3`)
 - 재검증: `npx jest __tests__/integration/qa.test.ts` 재실행하여 25개 테스트 케이스 전체 PASS 확인
 - 유형: DB·마이그레이션
+
+### E-15. migrations/003_qa_tables.sql 인코딩 깨짐 및 한글 주석의 SQL 구문 삼킴 오류
+- 발생 시점: DB/마이그레이션 단계에서 SQL 마이그레이션 파일 실행 및 검증 시
+- 재현 조건: Windows 또는 비-UTF8 클라이언트 환경에서 한글 주석이 포함된 `migrations/003_qa_tables.sql`을 `psql` 등으로 실행 시
+- 에러 메시지:
+  ```
+  psql: error: syntax error at or near "--"
+  또는 인코딩 깨짐(모지바케) 및 줄바꿈 문자의 유실/오인식으로 인해
+  -- [한글 주석] CREATE TABLE questions ... 가 한 줄 주석으로 처리되어 테이블 생성 누락
+  ```
+- 원인: 인코딩 깨짐으로 인해 한글 주석 뒤의 개행(LF)이 소실되거나 파서에서 무시되어 뒤따르는 `CREATE TABLE` 문장 전체가 주석으로 삼켜져 DDL 구문이 실행되지 않음
+- 수정 내용: `migrations/003_qa_tables.sql`의 모든 주석을 영문으로 전면 재작성(한글 금지), UTF-8(BOM 없음) 및 순수 LF 줄바꿈으로 재저장, 모든 `CREATE TABLE`/`INDEX` 구문이 각각 독립된 줄에서 시작하도록 정렬 (`ffe15ff`)
+- 재검증: Node.js 버퍼 검사를 통해 BOM 부재(false), CRLF 부재(false), 한글 부재(false), `CREATE TABLE`/`INDEX` 구문 라인별 독립 시작 확인 및 전체 테스트 131개 PASS
+- 유형: DB·마이그레이션
