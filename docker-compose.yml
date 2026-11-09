@@ -12,6 +12,7 @@ services:
       - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
       - ./migrations/001_quiz_tables.sql:/docker-entrypoint-initdb.d/02-quiz.sql
       - ./migrations/002_document_summary.sql:/docker-entrypoint-initdb.d/03-summary.sql
+      - ./migrations/003_qa_tables.sql:/docker-entrypoint-initdb.d/04-qa.sql
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U mathlens" ]
       interval: 5s
