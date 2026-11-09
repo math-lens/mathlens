@@ -42,6 +42,11 @@ const relations = [
     ['조합론', '그래프', 'related', 0.6],
 ];
 
+const summarySentences = [
+    '이산수학은 연속이 아닌 셀 수 있는 대상(정수, 집합, 그래프 등)을 다루는 수학으로, 컴퓨터 과학의 이론적 기초가 됩니다.',
+    '명제논리와 집합은 증명과 모델링의 언어이고, 수학적 귀납법과 그래프 이론은 알고리즘과 자료구조 설계의 핵심 도구입니다.',
+];
+
 async function main() {
     const client = await pool.connect();
     try {
@@ -58,9 +63,9 @@ async function main() {
         const userId = user.rows[0].id;
 
         const doc = await client.query(
-            `INSERT INTO documents (user_id, title, file_path, file_type, domain, status)
-       VALUES ($1, $2, $3, $4, 'math', 'done') RETURNING id`,
-            [userId, '이산수학 강의노트 (데모)', 'uploads/demo-discrete-math.pdf', 'pdf']
+            `INSERT INTO documents (user_id, title, file_path, file_type, domain, status, summary)
+   VALUES ($1, $2, $3, $4, 'math', 'done', $5) RETURNING id`,
+            [userId, '이산수학 강의노트 (데모)', 'uploads/demo-discrete-math.pdf', 'pdf', summarySentences.join('\n')]
         );
         const docId = doc.rows[0].id;
 
