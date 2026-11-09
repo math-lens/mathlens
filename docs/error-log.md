@@ -123,3 +123,28 @@
 - 수정 내용: `Sidebar.tsx`에서 `useRouter().push('/login')`으로 변경하고, `lib/token.ts`에 `typeof window !== 'undefined'` 가드 적용
 - 재검증: `npm run lint` 실행 결과 0 warnings, 0 errors 달성
 - 유형: 린트·SSR안전성
+
+
+### E-10. pdf-parse v2 클래스 인스턴스화 및 텍스트 추출 방식 불일치 오류
+- 발생 시점: 분석 파이프라인 텍스트 추출 모듈 작성 중
+- 재현 조건: 최신 `pdf-parse` (v2.x) 설치 후 기존 v1 방식(`pdf(buffer)`)으로 호출 시
+- 에러 메시지:
+  ```
+  TypeError: pdf is not a function (v2에서는 PDFParse 클래스로 export됨)
+  ```
+- 원인: `pdf-parse` 메이저 버전 업데이트로 인해 기본 내보내기가 함수가 아닌 `{ PDFParse }` 클래스 구조로 변경됨
+- 수정 내용: `pdfModule.PDFParse` 존재 시 `new PDFParse({ data: buffer })` 인스턴스를 생성하고 `.getText()` 및 `.destroy()`를 호출하도록 작성하고, v1 및 폴백 텍스트 추출까지 지원하는 다중 분기 로직 구현
+- 재검증: `node -e` 인스턴스 검증 및 `__tests__/integration/analysisPipeline.test.ts`를 통한 파이프라인 검증
+- 유형: 라이브러리 호환성
+
+### E-11. React 19 useEffect 내부 동기 setState 호출에 따른 ESLint 린트 에러
+- 발생 시점: `npm run lint` 실행 시
+- 재현 조건: `app/analysis/page.tsx`의 `useEffect` 본문에서 `!documentId` 또는 `graphNodes.length === 0`일 때 동기적으로 `setLoading(false)` 또는 `setMasteredNodes([])`를 호출하는 경우
+- 에러 메시지:
+  ```
+  Error: Calling setState synchronously within an effect can trigger cascading renders (react-hooks/set-state-in-effect)
+  ```
+- 원인: React 19 최신 ESLint 규칙에서 `useEffect` 본문 내 동기 `setState` 호출을 폭포수 렌더링(cascading render) 원인으로 엄격히 금지함
+- 수정 내용: `loading`의 초기값을 `useState(Boolean(documentId))`로 설정하여 불필요한 동기 `setState`를 제거하고, 비동기 Promise 체이닝(`.then()`, `.finally()`) 내부에서만 상태를 변경하도록 리팩토링
+- 재검증: `npm run lint` 실행 결과 0 errors, 0 warnings 달성
+- 유형: 린트·React19규칙
