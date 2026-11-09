@@ -3,6 +3,7 @@ import pool from '@/lib/db';
 import { verifyToken, unauthorized } from '@/lib/auth';
 import { writeFile } from 'fs/promises';
 import path from 'path';
+import { extractTextFromFileBuffer, runAnalysisPipeline } from '@/lib/pipeline';
 
 // 문서 목록 조회
 export async function GET(req: NextRequest) {
@@ -80,12 +81,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 파일 저장
+    // 파일 메모리 버퍼 생성 및 텍스트 추출 (디스크 의존 배제)
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
     const fileName = `${Date.now()}_${file.name}`;
-    const filePath = path.join(process.cwd(), 'uploads', fileName);
-    await writeFile(filePath, buffer);
+    const filePath = `uploads/${fileName}`;
+
+    // 디스크 저장은 가능한 경우에만 수행 (배포 환경 디스크 무의존)
+    try {
+      await writeFile(path.join(process.cwd(), 'uploads', fileName), buffer);
+    } catch {
+      // 로컬 디스크 쓰기 실패해도 메모리 텍스트 추출로 정상 진행
+    }
+
+    // 인메모리 버퍼에서 텍스트 추출
+    const text = await extractTextFromFileBuffer(buffer, fileType || 'txt');
 
     // DB 저장
     const result = await pool.query(
@@ -96,6 +106,11 @@ export async function POST(req: NextRequest) {
     );
 
     const document = result.rows[0];
+
+    // 백그라운드 분석 파이프라인 비동기 실행 (메모리 추출 텍스트 직접 전달)
+    runAnalysisPipeline(document.id, text).catch((err) => {
+      console.error(`백그라운드 파이프라인 오류 (${document.id}):`, err);
+    });
 
     return NextResponse.json(
       {

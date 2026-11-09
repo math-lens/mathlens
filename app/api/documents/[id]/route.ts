@@ -31,7 +31,17 @@ export async function GET(
     // 분석 중이면 202 반환
     if (document.status === 'pending' || document.status === 'analyzing') {
       return NextResponse.json(
-        { message: '분석이 진행 중입니다.', status: document.status },
+        {
+          message: '분석이 진행 중입니다.',
+          status: document.status,
+          document: {
+            id: document.id,
+            title: document.title,
+            status: document.status,
+            summary: document.summary ?? null,
+            uploaded_at: document.uploaded_at,
+          },
+        },
         { status: 202 }
       );
     }
@@ -57,6 +67,7 @@ export async function GET(
         id: document.id,
         title: document.title,
         status: document.status,
+        summary: document.summary ?? null,
         uploaded_at: document.uploaded_at,
       },
       graph: {
