@@ -186,4 +186,18 @@
   5. 프롬프트 출력 크기 지침 추가: 개념 name 15자 이내 짧은 명사구(수식·기호 금지), description 60자 이내 한 문장, summary 2~3문장(문장당 100자 이내), 개념 최대 15개
   6. 단위 테스트(`__tests__/unit/analyzeDocument.test.ts`) 및 통합 테스트(`__tests__/integration/analysisPipeline.test.ts`)에 max_tokens 절단 감지 및 failed 전환 테스트 추가
 - 재검증: `npm test` 86개 테스트 전체 PASS, `npx tsc --noEmit`, `npm run lint` 통과
-- 유형: LLM·토큰한도·예외처리
+- 유형: 외부 API 응답
+
+### E-14. 통합 테스트 In-memory DB 모킹 시 SQL 단락 평가 및 쿼리 매칭 오류
+- 발생 시점: 테스트 단계에서 `npx jest __tests__/integration/qa.test.ts` 실행 시
+- 재현 조건: `SELECT id, user_id FROM questions WHERE id = $1` 단건 조회 및 `SELECT id, user_id, accepted_answer_id FROM questions WHERE id = $1 FOR UPDATE` 쿼리 실행
+- 에러 메시지:
+  ```
+  Expected: 200 / 403
+  Received: 404
+  at Object.toBe (__tests__/integration/qa.test.ts)
+  ```
+- 원인: `mockQuery`의 `s.includes('WHERE Q.ID = $1' || 'WHERE ID = $1')` 표현식에서 자바스크립트 `||` 논리 연산자 단락 평가로 인해 `'WHERE ID = $1'` 구문이 조건에 포함되지 않아 질문 단건 조회 시 빈 행(`{ rows: [] }`)이 반환되어 리소스 404 발생
+- 수정 내용: `(s.includes('WHERE Q.ID = $1') || s.includes('WHERE ID = $1'))`로 괄호 및 독립 조건 분리 수정, 비인증 파라미터 테스트에 명시적 인증 토큰 부여 (`e1931b3`)
+- 재검증: `npx jest __tests__/integration/qa.test.ts` 재실행하여 25개 테스트 케이스 전체 PASS 확인
+- 유형: DB·마이그레이션
