@@ -22,8 +22,8 @@ export default function UploadPage() {
 
   const validateAndSet = (f: File) => {
     const ext = f.name.split('.').pop()?.toLowerCase();
-    if (!['pdf', 'txt'].includes(ext || '')) {
-      alert('PDF 또는 TXT 파일만 업로드 가능합니다.');
+    if (!['pdf', 'txt', 'md'].includes(ext || '')) {
+      alert('PDF, TXT 또는 MD 파일만 업로드 가능합니다.');
       return;
     }
     if (f.size > 20 * 1024 * 1024) {
@@ -120,7 +120,7 @@ export default function UploadPage() {
                 <input
                   ref={fileRef}
                   type="file"
-                  accept=".pdf,.txt"
+                  accept=".pdf,.txt,.md"
                   className="hidden"
                   onChange={e => e.target.files?.[0] && validateAndSet(e.target.files[0])}
                 />
@@ -137,7 +137,7 @@ export default function UploadPage() {
                     <p className="text-4xl mb-3">📁</p>
                     <p className="font-medium text-gray-600">파일을 드래그하거나 클릭하세요</p>
                     <p className="text-sm text-gray-400 mt-2">
-                      PDF, TXT 형식만 지원 · 최대 크기 20MB
+                      PDF, TXT, MD 형식만 지원 · 최대 크기 20MB
                     </p>
                   </div>
                 )}

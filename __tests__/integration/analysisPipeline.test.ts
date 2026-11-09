@@ -134,6 +134,29 @@ jest.mock('@/lib/db', () => ({
         };
       }
 
+      // 일일 분석 횟수 쿼리
+      if (s.includes('SELECT COUNT(*)') && s.includes('ASIA/SEOUL')) {
+        const userId = Number(params[0]);
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const count = db.documents.filter(
+          (d) => d.user_id === userId && d.uploaded_at >= today
+        ).length;
+        return { rows: [{ count: String(count) }] };
+      }
+
+      // analyzing 상태 10분 초과 정리
+      if (s.startsWith('UPDATE DOCUMENTS') && s.includes("STATUS = 'FAILED'") && s.includes('ANALYZING') && s.includes('INTERVAL')) {
+        const userId = Number(params[0]);
+        const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+        for (const d of db.documents) {
+          if (d.user_id === userId && d.status === 'analyzing' && d.uploaded_at < tenMinutesAgo) {
+            d.status = 'failed';
+          }
+        }
+        return { rows: [] };
+      }
+
       if (s.startsWith('UPDATE DOCUMENTS') && s.includes("STATUS = 'ANALYZING'")) {
         const docId = Number(params[0]);
         const target = db.documents.find((d) => d.id === docId);
@@ -152,6 +175,20 @@ jest.mock('@/lib/db', () => ({
         const [docId, userId] = params;
         const target = db.documents.find((d) => d.id === Number(docId) && d.user_id === Number(userId));
         return { rows: target ? [target] : [] };
+      }
+
+      // 문서 목록 조회
+      if (s.startsWith('SELECT * FROM DOCUMENTS WHERE USER_ID')) {
+        const userId = Number(params[0]);
+        const rows = db.documents.filter((d) => d.user_id === userId);
+        return { rows };
+      }
+
+      // 총 개수 조회
+      if (s.includes('SELECT COUNT(*)') && s.includes('FROM DOCUMENTS WHERE USER_ID')) {
+        const userId = Number(params[0]);
+        const count = db.documents.filter((d) => d.user_id === userId).length;
+        return { rows: [{ count: String(count) }] };
       }
 
       if (s.startsWith('SELECT ID, NAME, CATEGORY, DESCRIPTION, PAGE_NUMBER FROM MATH_CONCEPTS')) {
@@ -181,7 +218,7 @@ jest.mock('@/lib/db', () => ({
 }));
 
 // Route handler & pipeline import
-import { POST as uploadDocHandler } from '@/app/api/documents/route';
+import { POST as uploadDocHandler, GET as listDocsHandler } from '@/app/api/documents/route';
 import { GET as getDocHandler } from '@/app/api/documents/[id]/route';
 import { runAnalysisPipeline } from '@/lib/pipeline';
 
@@ -243,7 +280,7 @@ describe('Document Analysis Pipeline - 통합 테스트', () => {
       const res = await uploadDocHandler(req);
       expect(res.status).toBe(400);
       const data = await res.json();
-      expect(data.message).toContain('PDF 또는 TXT');
+      expect(data.message).toContain('PDF, TXT 또는 MD');
     });
   });
 
@@ -371,6 +408,152 @@ describe('Document Analysis Pipeline - 통합 테스트', () => {
       const concepts = db.concepts.filter((c) => c.document_id === docId);
       expect(concepts).toHaveLength(1);
       expect(concepts[0].name).toBe('직접개념');
+    });
+  });
+
+  describe('일일 분석 횟수 상한 (429 Too Many Requests)', () => {
+    it('하루 분석 횟수가 상한(5)에 도달하면 429를 반환해야 함', async () => {
+      // 5개의 문서를 미리 DB에 삽입 (오늘 날짜)
+      for (let i = 0; i < 5; i++) {
+        db.documents.push({
+          id: 2000 + i,
+          user_id: userId,
+          title: `오늘 문서 ${i + 1}`,
+          file_path: `uploads/today_${i}.txt`,
+          file_type: 'txt',
+          domain: 'math',
+          status: 'done',
+          summary: null,
+          uploaded_at: new Date(),
+        });
+      }
+
+      const formData = new FormData();
+      formData.append('file', new File(['추가 텍스트'], 'extra.txt', { type: 'text/plain' }));
+
+      const req = new NextRequest('http://localhost:3000/api/documents', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${userToken}` },
+        body: formData,
+      });
+
+      const res = await uploadDocHandler(req);
+      expect(res.status).toBe(429);
+      const data = await res.json();
+      expect(data.message).toContain('일일 문서 분석 한도');
+    });
+  });
+
+  describe('빈 파일 업로드 시 400 Bad Request', () => {
+    it('텍스트가 추출되지 않거나 공백인 파일 업로드 시 400을 반환하고 DB에 저장하지 않아야 함', async () => {
+      const beforeCount = db.documents.length;
+
+      const formData = new FormData();
+      formData.append('file', new File([''], 'empty.txt', { type: 'text/plain' }));
+
+      const req = new NextRequest('http://localhost:3000/api/documents', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${userToken}` },
+        body: formData,
+      });
+
+      const res = await uploadDocHandler(req);
+      expect(res.status).toBe(400);
+      const data = await res.json();
+      expect(data.message).toContain('텍스트를 추출할 수 없거나 빈 파일');
+      expect(db.documents.length).toBe(beforeCount);
+    });
+
+    it('공백만 포함된 txt 파일 업로드 시 400을 반환해야 함', async () => {
+      const formData = new FormData();
+      formData.append('file', new File(['   \n\t  '], 'whitespace.txt', { type: 'text/plain' }));
+
+      const req = new NextRequest('http://localhost:3000/api/documents', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${userToken}` },
+        body: formData,
+      });
+
+      const res = await uploadDocHandler(req);
+      expect(res.status).toBe(400);
+    });
+  });
+
+  describe('md 파일 업로드 지원', () => {
+    it('md (마크다운) 파일을 정상적으로 업로드하고 202를 반환해야 함', async () => {
+      mockAnalyzeDocumentText.mockResolvedValueOnce({
+        summary: '마크다운 문서 요약',
+        concepts: [{ name: 'md개념', category: '이산수학', description: '마크다운 개념 설명', page_number: 1 }],
+        relations: [],
+      });
+
+      const formData = new FormData();
+      formData.append('file', new File(['# 제목\n본문 내용입니다.'], 'test.md', { type: 'text/markdown' }));
+
+      const req = new NextRequest('http://localhost:3000/api/documents', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${userToken}` },
+        body: formData,
+      });
+
+      const res = await uploadDocHandler(req);
+      expect(res.status).toBe(202);
+      const data = await res.json();
+      expect(data.document_id).toBeDefined();
+    });
+  });
+
+  describe('analyzing 상태 10분 초과 시 failed 정리 (zombie cleanup)', () => {
+    it('GET /api/documents 호출 시 analyzing 상태가 10분 이상 지속된 문서를 failed로 전환해야 함', async () => {
+      // 12분 전 analyzing 상태로 생성된 zombie 문서
+      const twelveMinutesAgo = new Date(Date.now() - 12 * 60 * 1000);
+      db.documents.push({
+        id: 3000,
+        user_id: userId,
+        title: '좀비 문서',
+        file_path: 'uploads/zombie.txt',
+        file_type: 'txt',
+        domain: 'math',
+        status: 'analyzing',
+        summary: null,
+        uploaded_at: twelveMinutesAgo,
+      });
+
+      const req = new NextRequest('http://localhost:3000/api/documents', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${userToken}` },
+      });
+
+      await listDocsHandler(req);
+
+      const zombie = db.documents.find((d) => d.id === 3000);
+      expect(zombie?.status).toBe('failed');
+    });
+
+    it('analyzing 상태가 10분 미만이면 failed로 전환하지 않아야 함', async () => {
+      // 3분 전 analyzing 상태 (아직 유효)
+      const threeMinutesAgo = new Date(Date.now() - 3 * 60 * 1000);
+      db.documents.push({
+        id: 3001,
+        user_id: userId,
+        title: '진행 중 문서',
+        file_path: 'uploads/inprogress.txt',
+        file_type: 'txt',
+        domain: 'math',
+        status: 'analyzing',
+        summary: null,
+        uploaded_at: threeMinutesAgo,
+      });
+
+      const req = new NextRequest('http://localhost:3000/api/documents', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${userToken}` },
+      });
+
+      await listDocsHandler(req);
+
+      const inProgress = db.documents.find((d) => d.id === 3001);
+      expect(inProgress?.status).toBe('analyzing');
     });
   });
 });

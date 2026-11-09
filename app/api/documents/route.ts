@@ -4,6 +4,12 @@ import { verifyToken, unauthorized } from '@/lib/auth';
 import { writeFile } from 'fs/promises';
 import path from 'path';
 import { extractTextFromFileBuffer, runAnalysisPipeline } from '@/lib/pipeline';
+import {
+  DEFAULT_DAILY_ANALYSIS_LIMIT,
+  ANALYSIS_TIMEOUT_MINUTES,
+} from '@/lib/documentConstants';
+
+const SUPPORTED_EXTENSIONS = ['pdf', 'txt', 'md'];
 
 // 문서 목록 조회
 export async function GET(req: NextRequest) {
@@ -11,6 +17,14 @@ export async function GET(req: NextRequest) {
   if (!user) return unauthorized();
 
   try {
+    // analyzing 상태가 10분 이상 지속된 문서를 failed로 정리
+    await pool.query(
+      `UPDATE documents SET status = 'failed'
+       WHERE user_id = $1 AND status = 'analyzing'
+       AND uploaded_at < NOW() - INTERVAL '${ANALYSIS_TIMEOUT_MINUTES} minutes'`,
+      [user.userId]
+    );
+
     const { searchParams } = new URL(req.url);
     const page = parseInt(searchParams.get('page') || '1');
     const limit = parseInt(searchParams.get('limit') || '10');
@@ -66,9 +80,9 @@ export async function POST(req: NextRequest) {
 
     // 파일 형식 확인
     const fileType = file.name.split('.').pop()?.toLowerCase();
-    if (!['pdf', 'txt'].includes(fileType || '')) {
+    if (!SUPPORTED_EXTENSIONS.includes(fileType || '')) {
       return NextResponse.json(
-        { message: 'PDF 또는 TXT 파일만 업로드 가능합니다.' },
+        { message: 'PDF, TXT 또는 MD 파일만 업로드 가능합니다.' },
         { status: 400 }
       );
     }
@@ -81,9 +95,37 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // 일일 분석 횟수 상한 확인 (KST 기준)
+    const dailyLimit = parseInt(process.env.DAILY_ANALYSIS_LIMIT || String(DEFAULT_DAILY_ANALYSIS_LIMIT), 10);
+    const countRes = await pool.query(
+      `SELECT COUNT(*) FROM documents
+       WHERE user_id = $1
+       AND (uploaded_at AT TIME ZONE 'Asia/Seoul')::date = (NOW() AT TIME ZONE 'Asia/Seoul')::date`,
+      [user.userId]
+    );
+    const todayCount = parseInt(countRes.rows[0].count, 10);
+    if (todayCount >= dailyLimit) {
+      return NextResponse.json(
+        { message: '일일 문서 분석 한도를 초과했습니다. 내일 다시 시도해주세요.' },
+        { status: 429 }
+      );
+    }
+
     // 파일 메모리 버퍼 생성 및 텍스트 추출 (디스크 의존 배제)
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
+
+    // 인메모리 버퍼에서 텍스트 추출
+    const text = await extractTextFromFileBuffer(buffer, fileType || 'txt');
+
+    // 추출된 텍스트가 비어 있으면 DB에 저장하지 않고 400 반환
+    if (!text.trim()) {
+      return NextResponse.json(
+        { message: '파일에서 텍스트를 추출할 수 없거나 빈 파일입니다.' },
+        { status: 400 }
+      );
+    }
+
     const fileName = `${Date.now()}_${file.name}`;
     const filePath = `uploads/${fileName}`;
 
@@ -93,9 +135,6 @@ export async function POST(req: NextRequest) {
     } catch {
       // 로컬 디스크 쓰기 실패해도 메모리 텍스트 추출로 정상 진행
     }
-
-    // 인메모리 버퍼에서 텍스트 추출
-    const text = await extractTextFromFileBuffer(buffer, fileType || 'txt');
 
     // DB 저장
     const result = await pool.query(
@@ -109,7 +148,7 @@ export async function POST(req: NextRequest) {
 
     // 백그라운드 분석 파이프라인 비동기 실행 (메모리 추출 텍스트 직접 전달)
     runAnalysisPipeline(document.id, text).catch((err) => {
-      console.error(`백그라운드 파이프라인 오류 (${document.id}):`, err);
+      console.error(`백그라운드 파이프라인 오류 (${document.id}):`, err instanceof Error ? err.message : String(err));
     });
 
     return NextResponse.json(
