@@ -75,13 +75,22 @@ export function extractRawText(content: Array<{ type: string; text?: string }>):
   return raw;
 }
 
-/** Claude 응답 content 블록에서 text 타입만 추출하고 코드펜스 제거 후 JSON 파싱 */
+/** Claude 응답 content 블록에서 text 타입만 추출하고 코드펜스 제거 및 [ ... ] 추출 후 JSON 파싱 */
 export function extractTextAndParse(content: Array<{ type: string; text?: string }>): QuizQuestion[] {
   const raw = extractRawText(content);
 
+  // 첫 '[' 부터 마지막 ']' 사이만 추출해 앞뒤 설명문 제거
+  const firstBracket = raw.indexOf('[');
+  const lastBracket = raw.lastIndexOf(']');
+  if (firstBracket === -1 || lastBracket === -1 || firstBracket >= lastBracket) {
+    throw new QuizParseError(`JSON 파싱 실패: 대괄호([])를 찾을 수 없습니다. (${raw.slice(0, 80)}...)`);
+  }
+
+  const jsonText = raw.slice(firstBracket, lastBracket + 1);
+
   let parsed: unknown;
   try {
-    parsed = JSON.parse(raw);
+    parsed = JSON.parse(jsonText);
   } catch {
     throw new QuizParseError(`JSON 파싱 실패: ${raw.slice(0, 80)}...`);
   }
@@ -91,19 +100,25 @@ export function extractTextAndParse(content: Array<{ type: string; text?: string
   }
 
   const questions = parsed as QuizQuestion[];
+  if (questions.length === 0) {
+    throw new QuizParseError('파싱 결과가 빈 배열입니다.');
+  }
+
   for (const q of questions) {
     if (
       !q ||
       typeof q !== 'object' ||
       typeof q.question !== 'string' ||
+      !q.question.trim() ||
       !Array.isArray(q.options) ||
       q.options.length !== 4 ||
-      q.options.some((opt) => typeof opt !== 'string') ||
+      q.options.some((opt) => typeof opt !== 'string' || !opt.trim()) ||
       typeof q.answer_index !== 'number' ||
       !Number.isInteger(q.answer_index) ||
       q.answer_index < 0 ||
       q.answer_index > 3 ||
-      typeof q.explanation !== 'string'
+      typeof q.explanation !== 'string' ||
+      !q.explanation.trim()
     ) {
       throw new QuizParseError('문제 형식이 올바르지 않습니다.');
     }
@@ -238,7 +253,7 @@ export function parseAnalysisResponse(content: Array<{ type: string; text?: stri
   return { summary, concepts, relations };
 }
 
-/** Claude로 객관식 문제를 생성한다. */
+/** Claude로 객관식 문제를 생성한다 (최대 1회 재시도, 파싱/잘림 방어). */
 export async function generateQuizQuestions(
   conceptName: string,
   conceptDescription: string | null
@@ -266,29 +281,74 @@ ${conceptDescription ? `설명: ${conceptDescription}` : ''}
 규칙:
 - answer_index는 0~3 사이의 정수
 - 각 문제는 서로 다른 내용
+- 수식은 LaTeX나 백슬래시 없이 일반 텍스트로 쓴다(예: n(n+1)/2).
+- JSON 배열만 출력하고, 앞뒤에 다른 문장이나 코드블록을 붙이지 않는다.
+- 모든 문자열 값에 줄바꿈 문자 대신 공백을 쓰고, 큰따옴표는 사용하지 않는다.
 - 한국어로 작성`;
 
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: 'claude-haiku-5-5',
-      max_tokens: 2048,
-      messages: [{ role: 'user', content: prompt }],
-    }),
-  });
+  const MAX_ATTEMPTS = 2;
+  let lastError: Error | null = null;
 
-  if (!response.ok) {
-    // API 키 등 민감 정보는 절대 로그에 출력하지 않음
-    throw new Error(`Claude API 오류: ${response.status}`);
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      const response = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify({
+          model: 'claude-haiku-5-5',
+          max_tokens: 4096,
+          messages: [{ role: 'user', content: prompt }],
+        }),
+        signal: AbortSignal.timeout(CLAUDE_TIMEOUT_MS),
+      });
+
+      if (!response.ok) {
+        // API 키 등 민감 정보는 절대 로그에 출력하지 않음
+        throw new Error(`Claude API 오류: ${response.status}`);
+      }
+
+      const data = (await response.json()) as {
+        stop_reason?: string;
+        content: Array<{ type: string; text?: string }>;
+      };
+
+      const stopReason = data.stop_reason ?? 'unknown';
+
+      // stop_reason이 max_tokens인 경우 "응답이 잘림"으로 처리
+      if (stopReason === 'max_tokens') {
+        const textBlock = data.content?.find((b) => b.type === 'text');
+        const raw = textBlock?.text ?? '';
+        console.error(
+          `[generateQuizQuestions] QuizParseError 발생 (시도 ${attempt}/${MAX_ATTEMPTS}) — stop_reason: max_tokens (응답이 잘림), 앞200: ${raw.slice(0, 200)}, 끝200: ${raw.slice(-200)}`
+        );
+        throw new QuizParseError('응답이 길이 제한으로 잘렸습니다. (stop_reason: max_tokens)');
+      }
+
+      try {
+        return extractTextAndParse(data.content);
+      } catch (parseErr) {
+        const textBlock = data.content?.find((b) => b.type === 'text');
+        const raw = textBlock?.text ?? '';
+        console.error(
+          `[generateQuizQuestions] QuizParseError 발생 (시도 ${attempt}/${MAX_ATTEMPTS}) — stop_reason: ${stopReason}, 앞200: ${raw.slice(0, 200)}, 끝200: ${raw.slice(-200)}`
+        );
+        throw parseErr;
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      if (attempt < MAX_ATTEMPTS) {
+        console.warn(
+          `[generateQuizQuestions] 1차 시도 실패 (${lastError.message}), 재시도합니다...`
+        );
+      }
+    }
   }
 
-  const data = (await response.json()) as { content: Array<{ type: string; text?: string }> };
-  return extractTextAndParse(data.content);
+  throw lastError || new QuizParseError('퀴즈를 생성하지 못했습니다. 잠시 후 다시 시도해주세요');
 }
 
 /** Claude로 문서에서 개념, 관계, 요약(2~3문장)을 추출한다. */
