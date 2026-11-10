@@ -229,3 +229,24 @@
 - 수정 내용: `__tests__/integration/analysisPipeline.test.ts`의 일일 분석 횟수 상한 describe 블록에 `beforeEach`로 `process.env.DAILY_ANALYSIS_LIMIT = '5'` 설정 및 `afterEach`로 정리하는 훅을 추가하여 `process.env` 우선순위 읽기 동작과 429 상한 제어를 정확히 검증하도록 수정
 - 결과: `npm test` 12개 스위트, 154개 테스트 전체 PASS
 - 유형: 테스트/환경설정
+
+### E-17. /analysis 페이지 id 쿼리 파라미터 없는 진입 경로 미처리로 인한 빈 화면 노출 문제
+- 발생 시점: 사용자가 상단 메뉴나 직접 URL 입력을 통해 `/analysis`(쿼리 파라미터 없음)로 진입할 때
+- 재현 조건: URL 쿼리 파라미터(`id`) 없이 `/analysis` 경로로 접근할 때
+- 에러/현상:
+  - 사용자가 이미 분석 완료(`status='done'`)된 문서를 다수 보유하고 있음에도, `!documentId` 조건에 의해 무조건 "분석할 문서를 선택해주세요"라는 빈 화면과 라이브러리 이동 버튼만 노출되는 UX 단절 발생
+  - 최근 작업 문서로의 자동 연결 및 분석 진행 중인 문서 유무에 따른 맥락적 상태 안내 부재
+  - 유효하지 않은 `id`로 접근 시(404) 명확한 오류 안내 화면 부족
+- 원인: `/analysis` 진입 시 `id` 파라미터가 누락된 경우에 대한 자동 복구/라우팅 fallback(사용자 문서 목록 조회 후 가장 최근 done 문서 또는 localStorage의 마지막 조회 문서로 자동 리다이렉트) 경로가 미처리되어 있었음
+- 수정 내용:
+  1. `lib/documentUtils.ts`: 최적의 done 문서를 선택하는 순수 함수 `selectDefaultDoneDocument` (done 상태만 대상, localStorage 마지막 본 문서 우선, `created_at`/`uploaded_at` 최신순 정렬, 없을 때 null 반환) 및 `hasInProgressDocuments` 분리 구현
+  2. `app/analysis/page.tsx`:
+     - `id` 쿼리 없이 진입 시 `/api/documents?limit=50`으로 목록을 조회하고, 최적의 done 문서가 있으면 `router.replace('/analysis?id=' + target.id)`로 즉시 연결(뒤로가기 히스토리 방지)
+     - 문서를 성공적으로 로드했을 때 `last_viewed_document_id`를 `localStorage`에 저장(try/catch 방어)
+     - done 문서가 전혀 없고 analyzing/pending 문서만 있을 경우 "분석 중인 문서가 있습니다(완료되면 여기서 볼 수 있어요)" 안내와 라이브러리 이동 버튼 표시
+     - done 문서가 전혀 없을 때만 "분석할 문서를 선택해주세요" 빈 화면 표시
+     - 문서 목록 로딩 중 깜빡이지 않도록 로딩 UI 표시
+     - `id`가 존재하지 않거나 타인의 문서(404)인 경우 "문서를 찾을 수 없습니다" 안내 및 라이브러리 이동 버튼 표시
+  3. `__tests__/unit/documentSelection.test.ts`: 선택 로직 단위 테스트 11건 추가
+- 결과: `npm test` 14개 테스트 스위트, 174개 테스트 전체 PASS
+- 유형: 라우팅/UX 결함

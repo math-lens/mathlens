@@ -6,7 +6,8 @@ import Sidebar from '@/components/Sidebar';
 import KnowledgeGraph from '@/components/KnowledgeGraph';
 import QuizModal from '@/components/QuizModal';
 import { authFetch } from '@/lib/token';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { selectDefaultDoneDocument, hasInProgressDocuments, DocumentSummaryItem } from '@/lib/documentUtils';
 import { computeKeywords, GraphNode, GraphEdge } from '@/lib/graph';
 
 interface AnalysisNode extends GraphNode {
@@ -25,10 +26,13 @@ interface AnalysisEdge extends GraphEdge {
 }
 
 function AnalysisContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const documentId = searchParams.get('id');
 
-  const [loading, setLoading] = useState(Boolean(documentId));
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [hasPendingOrAnalyzing, setHasPendingOrAnalyzing] = useState(false);
   const [docStatus, setDocStatus] = useState<string | null>(null);
   const [docTitle, setDocTitle] = useState('');
   const [docUploadedAt, setDocUploadedAt] = useState('');
@@ -54,14 +58,50 @@ function AnalysisContent() {
   } | null>(null);
   const [quizLoading, setQuizLoading] = useState(false);
 
-  // 1. 문서 데이터 로드
+  // 1. 문서 데이터 로드 및 id 없을 때 기본 문서 리다이렉트
   useEffect(() => {
-    if (!documentId) return;
+    if (!documentId) {
+      setLoading(true);
+      authFetch('/api/documents?limit=50')
+        .then(async (res) => {
+          if (!res.ok) {
+            setLoading(false);
+            return;
+          }
+          const data = await res.json();
+          const docs: DocumentSummaryItem[] = data.documents || [];
 
+          let lastViewedId: string | null = null;
+          try {
+            lastViewedId = localStorage.getItem('last_viewed_document_id');
+          } catch {
+            // localStorage 접근 불가 환경 대비
+          }
+
+          const targetDoc = selectDefaultDoneDocument(docs, lastViewedId);
+          if (targetDoc) {
+            router.replace(`/analysis?id=${targetDoc.id}`);
+            return;
+          }
+
+          if (hasInProgressDocuments(docs)) {
+            setHasPendingOrAnalyzing(true);
+          }
+          setLoading(false);
+        })
+        .catch(() => {
+          setLoading(false);
+        });
+      return;
+    }
+
+    setLoading(true);
+    setNotFound(false);
     authFetch(`/api/documents/${documentId}`)
       .then(async (res) => {
         if (res.status === 404) {
           setDocStatus('not_found');
+          setNotFound(true);
           setErrorMessage('문서를 찾을 수 없습니다.');
           return;
         }
@@ -84,6 +124,12 @@ function AnalysisContent() {
             setDocUploadedAt(`${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')} 분석됨`);
           }
           setSummary(doc?.summary ?? null);
+
+          try {
+            localStorage.setItem('last_viewed_document_id', String(documentId));
+          } catch {
+            // localStorage 예외 방어
+          }
 
           if (data.graph) {
             const rawNodes: AnalysisNode[] = (data.graph.nodes || []).map(
@@ -301,12 +347,12 @@ function AnalysisContent() {
           <div className="bg-white rounded-2xl p-16 text-center border border-gray-100">
             <p className="text-gray-500 font-medium">데이터를 불러오는 중입니다...</p>
           </div>
-        ) : !documentId ? (
+        ) : notFound || docStatus === 'not_found' ? (
           <div className="bg-white rounded-2xl p-16 text-center border border-gray-100">
-            <p className="text-4xl mb-3">📄</p>
-            <h2 className="text-lg font-bold text-[#2D2D2D] mb-1">분석할 문서를 선택해주세요</h2>
+            <p className="text-4xl mb-3">🔍</p>
+            <h2 className="text-lg font-bold text-[#2D2D2D] mb-1">문서를 찾을 수 없습니다</h2>
             <p className="text-sm text-gray-500 mb-5">
-              라이브러리에서 문서를 선택하거나 새 문서를 업로드하여 지식 그래프를 탐색해보세요.
+              요청하신 문서가 존재하지 않거나 접근 권한이 없습니다.
             </p>
             <div className="flex justify-center gap-3">
               <Link
@@ -315,14 +361,48 @@ function AnalysisContent() {
               >
                 라이브러리로 이동
               </Link>
-              <Link
-                href="/upload"
-                className="text-sm bg-gray-100 text-gray-700 px-4 py-2 rounded-xl hover:bg-gray-200 transition-colors"
-              >
-                새 문서 업로드
-              </Link>
             </div>
           </div>
+        ) : !documentId ? (
+          hasPendingOrAnalyzing ? (
+            <div className="bg-white rounded-2xl p-16 text-center border border-gray-100">
+              <p className="text-4xl mb-3 animate-spin inline-block">⚙️</p>
+              <h2 className="text-lg font-bold text-[#2D2D2D] mb-1">분석 중인 문서가 있습니다</h2>
+              <p className="text-sm text-gray-500 mb-5">
+                완료되면 여기서 볼 수 있어요. 라이브러리에서 분석 상태를 확인해보세요.
+              </p>
+              <div className="flex justify-center gap-3">
+                <Link
+                  href="/library"
+                  className="text-sm bg-[#534AB7] text-white px-4 py-2 rounded-xl hover:bg-[#3C3489] transition-colors"
+                >
+                  라이브러리로 이동
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="bg-white rounded-2xl p-16 text-center border border-gray-100">
+              <p className="text-4xl mb-3">📄</p>
+              <h2 className="text-lg font-bold text-[#2D2D2D] mb-1">분석할 문서를 선택해주세요</h2>
+              <p className="text-sm text-gray-500 mb-5">
+                라이브러리에서 문서를 선택하거나 새 문서를 업로드하여 지식 그래프를 탐색해보세요.
+              </p>
+              <div className="flex justify-center gap-3">
+                <Link
+                  href="/library"
+                  className="text-sm bg-[#534AB7] text-white px-4 py-2 rounded-xl hover:bg-[#3C3489] transition-colors"
+                >
+                  라이브러리로 이동
+                </Link>
+                <Link
+                  href="/upload"
+                  className="text-sm bg-gray-100 text-gray-700 px-4 py-2 rounded-xl hover:bg-gray-200 transition-colors"
+                >
+                  새 문서 업로드
+                </Link>
+              </div>
+            </div>
+          )
         ) : docStatus === 'pending' ? (
           <div className="bg-white rounded-2xl p-16 text-center border border-gray-100">
             <p className="text-4xl mb-3 animate-pulse">⏳</p>
