@@ -47,6 +47,9 @@ function getNodeId(n: string | Node): string {
   return typeof n === 'object' ? n.id : n;
 }
 
+/** 라벨 최대 글자 수 — 초과 시 말줄임표로 표시, hover 시 <title>로 전체 이름 노출 */
+const MAX_LABEL_CHARS = 8;
+
 export default function KnowledgeGraph({
   nodes,
   edges,
@@ -168,14 +171,28 @@ export default function KnowledgeGraph({
       })
       .attr('stroke-width', 2);
 
+    // 라벨: 원 아래쪽에 배치.
+    // 긴 이름(MAX_LABEL_CHARS 초과)은 말줄임표로 표시하고,
+    // <title> 요소를 추가해 hover 시 전체 이름이 보이도록 한다.
+    // 다른 화면(lensMode 포함)의 동작은 변경하지 않는다.
     node.append('text')
-      .text(d => d.name)
       .attr('text-anchor', 'middle')
-      .attr('dominant-baseline', 'middle')
-      .attr('font-size', '11px')
+      .attr('dominant-baseline', 'hanging')
+      // 원 반지름 + 여백(4px)만큼 아래로 이동
+      .attr('dy', (d) => {
+        if (bridgeNodes.includes(d.id)) return 32;
+        if (highlightNodes.includes(d.id)) return 30;
+        return 26;
+      })
+      .attr('font-size', '10px')
       .attr('font-family', 'sans-serif')
-      .attr('fill', (d) => lensMode && dimNodes.includes(d.id) ? '#BBBBBB' : 'white')
-      .attr('pointer-events', 'none');
+      .attr('fill', (d) => lensMode && dimNodes.includes(d.id) ? '#AAAAAA' : '#2D2D2D')
+      .attr('pointer-events', 'none')
+      .text((d) =>
+        d.name.length > MAX_LABEL_CHARS ? d.name.slice(0, MAX_LABEL_CHARS) + '…' : d.name
+      )
+      .append('title')
+        .text((d) => d.name);
 
     simulation.on('tick', () => {
       link

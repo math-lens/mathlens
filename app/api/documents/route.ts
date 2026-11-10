@@ -7,6 +7,7 @@ import { extractTextFromFileBuffer, runAnalysisPipeline } from '@/lib/pipeline';
 import {
   DEFAULT_DAILY_ANALYSIS_LIMIT,
   ANALYSIS_TIMEOUT_MINUTES,
+  MIN_PDF_TEXT_LENGTH,
 } from '@/lib/documentConstants';
 
 const SUPPORTED_EXTENSIONS = ['pdf', 'txt', 'md'];
@@ -126,6 +127,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // PDF 이미지 위주 경고: 텍스트가 MIN_PDF_TEXT_LENGTH(500자) 미만이면 경고 플래그
+    const pdfTextWarning =
+      fileType === 'pdf' && text.trim().length < MIN_PDF_TEXT_LENGTH
+        ? '이미지 위주 PDF라 일부만 분석될 수 있음'
+        : undefined;
+
     const fileName = `${Date.now()}_${file.name}`;
     const filePath = `uploads/${fileName}`;
 
@@ -156,6 +163,7 @@ export async function POST(req: NextRequest) {
         document_id: document.id,
         status: document.status,
         message: '파일이 업로드되었습니다. 분석을 시작합니다.',
+        ...(pdfTextWarning ? { warning: pdfTextWarning } : {}),
       },
       { status: 202 }
     );

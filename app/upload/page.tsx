@@ -10,6 +10,7 @@ export default function UploadPage() {
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [uploadWarning, setUploadWarning] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
@@ -64,7 +65,13 @@ export default function UploadPage() {
     setProgress(100);
 
     if (res.ok) {
-      setTimeout(() => router.push('/library'), 800);
+      const data = await res.json();
+      if (data.warning) {
+        setUploadWarning(data.warning);
+        setTimeout(() => router.push('/library'), 2500);
+      } else {
+        setTimeout(() => router.push('/library'), 800);
+      }
     } else {
       const data = await res.json();
       alert(data.message || '업로드 실패');
@@ -151,6 +158,14 @@ export default function UploadPage() {
                 >
                   업로드 시작
                 </button>
+              )}
+
+              {/* PDF 이미지 위주 경고 배너 */}
+              {uploadWarning && (
+                <div className="mb-4 flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
+                  <span className="text-amber-500 mt-0.5 flex-shrink-0">⚠️</span>
+                  <p className="text-sm text-amber-700">{uploadWarning}</p>
+                </div>
               )}
 
               {/* 프로그레스 바 */}

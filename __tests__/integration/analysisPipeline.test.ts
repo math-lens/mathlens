@@ -448,6 +448,14 @@ describe('Document Analysis Pipeline - 통합 테스트', () => {
   });
 
   describe('일일 분석 횟수 상한 (429 Too Many Requests)', () => {
+    beforeEach(() => {
+      process.env.DAILY_ANALYSIS_LIMIT = '5';
+    });
+
+    afterEach(() => {
+      delete process.env.DAILY_ANALYSIS_LIMIT;
+    });
+
     it('하루 분석 횟수가 상한(5)에 도달하면 429를 반환해야 함', async () => {
       // 5개의 문서를 미리 DB에 삽입 (오늘 날짜)
       for (let i = 0; i < 5; i++) {

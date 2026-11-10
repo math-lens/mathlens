@@ -149,14 +149,14 @@ describe('Claude 요약 및 문서 분석 응답 파싱 - 단위 테스트', () 
       expect(result.concepts[0].description).toBe('첫번째 정의');
     });
 
-    it('개념 name이 빈 문자열이거나 100자를 초과하면 버려야 함', () => {
-      const longName = 'A'.repeat(101);
+    it('개념 name이 빈 문자열이거나 20자를 초과하면 20자로 잘라내어 저장해야 함 (빈 문자열은 버림)', () => {
+      const longName = 'A'.repeat(25); // 25자 → 20자로 잘림
       const payload = {
         summary: '이름 유효성 테스트',
         concepts: [
           { name: '', category: '수학', description: '이름이 빈 개념' },
           { name: '   ', category: '수학', description: '공백 이름 개념' },
-          { name: longName, category: '수학', description: '100자 초과 이름' },
+          { name: longName, category: '수학', description: '25자 이름 → 20자로 잘림' },
           { name: '유효한 개념', category: '수학', description: '정상 개념' },
         ],
         relations: [],
@@ -164,25 +164,28 @@ describe('Claude 요약 및 문서 분석 응답 파싱 - 단위 테스트', () 
       const content = [{ type: 'text', text: JSON.stringify(payload) }];
 
       const result = parseAnalysisResponse(content);
-      expect(result.concepts).toHaveLength(1);
-      expect(result.concepts[0].name).toBe('유효한 개념');
+      expect(result.concepts).toHaveLength(2);
+      expect(result.concepts[0].name).toBe('A'.repeat(20)); // 잘라낸 결과
+      expect(result.concepts[1].name).toBe('유효한 개념');
     });
 
-    it('개념 description이 500자를 초과하면 버려야 함', () => {
-      const longDesc = 'D'.repeat(501);
+    it('개념 description이 60자를 초과하면 60자로 잘라내어 저장해야 함', () => {
+      const longDesc = 'D'.repeat(80); // 80자 → 60자로 잘림
       const payload = {
         summary: '설명 유효성 테스트',
         concepts: [
           { name: '초과설명개념', category: '수학', description: longDesc },
-          { name: '정상설명개념', category: '수학', description: '500자 이하의 정상 설명' },
+          { name: '정상설명개념', category: '수학', description: '60자 이하의 정상 설명' },
         ],
         relations: [],
       };
       const content = [{ type: 'text', text: JSON.stringify(payload) }];
 
       const result = parseAnalysisResponse(content);
-      expect(result.concepts).toHaveLength(1);
-      expect(result.concepts[0].name).toBe('정상설명개념');
+      expect(result.concepts).toHaveLength(2);
+      expect(result.concepts[0].description).toBe('D'.repeat(60)); // 잘라낸 결과
+      expect(result.concepts[0].name).toBe('초과설명개념');
+      expect(result.concepts[1].name).toBe('정상설명개념');
     });
 
     it('개념이 15개를 초과하면 상위 15개까지만 자르고 유지해야 함', () => {

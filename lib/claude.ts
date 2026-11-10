@@ -5,12 +5,20 @@
 //   2. 코드펜스(```json ... ```) 제거 후 JSON 파싱
 //   3. JSON이 잘리거나 파싱 실패 시 QuizParseError throw
 //   4. API 키는 절대 코드나 로그에 출력하지 않음
+//   5. stop_reason === 'max_tokens' → "응답이 잘림"으로 처리해 Error throw (failed 전환용)
+//
+// 개념명(name) 길이 규칙:
+//   - 프롬프트에서 15자 이내 핵심 명사구로 명시(권장)
+//   - 저장 전 검증: 20자를 초과하면 20자로 잘라내기(slice)
+//   - description: 60자를 초과하면 60자로 잘라내기(slice)
 
 import { QUIZ_QUESTION_COUNT } from './quizConstants';
 import {
   MAX_CONCEPTS_COUNT,
   MAX_ANALYSIS_TEXT_LENGTH,
   CLAUDE_TIMEOUT_MS,
+  MAX_CONCEPT_NAME_LENGTH,
+  MAX_CONCEPT_DESC_LENGTH,
 } from './documentConstants';
 
 export class QuizParseError extends Error {
@@ -162,12 +170,19 @@ export function parseAnalysisResponse(content: Array<{ type: string; text?: stri
     for (const c of res.concepts) {
       if (!c || typeof c !== 'object') continue;
 
-      const name = typeof c.name === 'string' ? c.name.trim() : '';
-      if (!name || name.length > 100) continue;
+      let name = typeof c.name === 'string' ? c.name.trim() : '';
+      if (!name) continue;
+      // 20자 초과이면 잘라내기 (저장 전 정리)
+      if (name.length > MAX_CONCEPT_NAME_LENGTH) {
+        name = name.slice(0, MAX_CONCEPT_NAME_LENGTH);
+      }
 
-      const desc = typeof c.description === 'string' ? c.description.trim() : '';
+      let desc = typeof c.description === 'string' ? c.description.trim() : '';
       if (typeof c.description !== 'undefined' && typeof c.description !== 'string') continue;
-      if (desc.length > 500) continue;
+      // 60자 초과이면 잘라내기 (저장 전 정리)
+      if (desc.length > MAX_CONCEPT_DESC_LENGTH) {
+        desc = desc.slice(0, MAX_CONCEPT_DESC_LENGTH);
+      }
 
       if (seenNames.has(name)) continue;
       seenNames.add(name);
@@ -344,6 +359,12 @@ ${text.slice(0, MAX_ANALYSIS_TEXT_LENGTH)}
   console.log(`[analyzeDocument] stop_reason=${data.stop_reason ?? 'unknown'}, blocks=[${blockTypes}]`);
 
   if (data.stop_reason === 'max_tokens') {
+    // 응답이 잘린 경우 끝부분 일부를 로그에 남긴다 (API 키·문서 전문 미포함)
+    const textBlock = data.content.find((b) => b.type === 'text');
+    const rawTail = textBlock?.text?.slice(-200) ?? '';
+    console.error(
+      `[analyzeDocument] 응답이 잘림 — stop_reason=max_tokens, 응답 끝200: ${rawTail}`
+    );
     throw new Error('응답이 길이 제한으로 잘렸습니다. (stop_reason: max_tokens)');
   }
 

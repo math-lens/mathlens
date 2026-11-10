@@ -215,3 +215,17 @@
 - 수정 내용: `migrations/003_qa_tables.sql`의 모든 주석을 영문으로 전면 재작성(한글 금지), UTF-8(BOM 없음) 및 순수 LF 줄바꿈으로 재저장, 모든 `CREATE TABLE`/`INDEX` 구문이 각각 독립된 줄에서 시작하도록 정렬 (`ffe15ff`)
 - 재검증: Node.js 버퍼 검사를 통해 BOM 부재(false), CRLF 부재(false), 한글 부재(false), `CREATE TABLE`/`INDEX` 구문 라인별 독립 시작 확인 및 전체 테스트 131개 PASS
 - 유형: DB·마이그레이션
+
+### E-16. DEFAULT_DAILY_ANALYSIS_LIMIT 기본값 상향에 따른 통합 테스트 불일치 오류
+- 발생 시점: `DAILY_ANALYSIS_LIMIT` 환경변수 및 파이프라인 통합 테스트 수행 시 (`__tests__/integration/analysisPipeline.test.ts`)
+- 재현 조건: `DEFAULT_DAILY_ANALYSIS_LIMIT` 기본값이 5에서 10으로 변경된 상태에서, 단위/통합 테스트에서 상한을 5로 가정하고 6번째 업로드 시 429 반환을 검증할 때
+- 에러 메시지:
+  ```
+  Expected: 429
+  Received: 202
+  at Object.toBe (__tests__/integration/analysisPipeline.test.ts:477:26)
+  ```
+- 원인: `app/api/documents/route.ts`는 `process.env.DAILY_ANALYSIS_LIMIT || DEFAULT_DAILY_ANALYSIS_LIMIT` 순으로 상한값을 읽는데, 기본 상수가 10으로 변경된 이후 테스트 스위트에서 환경변수 `DAILY_ANALYSIS_LIMIT`를 명시적으로 주입하지 않아 기본값(10)이 적용되어 5건 업로드 후 6번째 업로드가 429 대신 202로 통과됨
+- 수정 내용: `__tests__/integration/analysisPipeline.test.ts`의 일일 분석 횟수 상한 describe 블록에 `beforeEach`로 `process.env.DAILY_ANALYSIS_LIMIT = '5'` 설정 및 `afterEach`로 정리하는 훅을 추가하여 `process.env` 우선순위 읽기 동작과 429 상한 제어를 정확히 검증하도록 수정
+- 결과: `npm test` 12개 스위트, 154개 테스트 전체 PASS
+- 유형: 테스트/환경설정
