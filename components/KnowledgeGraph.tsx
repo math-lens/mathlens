@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from 'react';
 import * as d3 from 'd3';
+import { getNodeRadius, formatNodeName } from '@/lib/graph';
+export { getNodeRadius, formatNodeName };
 
 interface Node extends d3.SimulationNodeDatum {
   id: string;
@@ -47,9 +49,6 @@ function getNodeId(n: string | Node): string {
   return typeof n === 'object' ? n.id : n;
 }
 
-/** 라벨 최대 글자 수 — 초과 시 말줄임표로 표시, hover 시 <title>로 전체 이름 노출 */
-const MAX_LABEL_CHARS = 8;
-
 export default function KnowledgeGraph({
   nodes,
   edges,
@@ -90,13 +89,18 @@ export default function KnowledgeGraph({
       weight: e.weight,
     }));
 
+    // 충돌 반경(collide)을 커진 노드 반지름에 맞춰 여유 있게 설정
     const simulation = d3.forceSimulation<Node>(nodesCopy)
       .force('link', d3.forceLink<Node, LinkDatum>(links)
         .id(d => d.id)
-        .distance(120))
-      .force('charge', d3.forceManyBody().strength(-300))
+        .distance(130))
+      .force('charge', d3.forceManyBody().strength(-350))
       .force('center', d3.forceCenter(width / 2, height / 2))
-      .force('collision', d3.forceCollide(50));
+      .force('collision', d3.forceCollide<Node>((d) => {
+        const isBridge = bridgeNodes.includes(d.id);
+        const isHighlight = highlightNodes.includes(d.id);
+        return getNodeRadius(d.name, isBridge, isHighlight) + 8;
+      }));
 
     const link = g.append('g')
       .selectAll<SVGLineElement, LinkDatum>('line')
@@ -149,11 +153,12 @@ export default function KnowledgeGraph({
         onNodeClick?.(d);
       });
 
+    // 원(Circle): 이름 길이에 따라 동적으로 반지름 확대 (최소 30, 최대 46)
     node.append('circle')
       .attr('r', (d) => {
-        if (bridgeNodes.includes(d.id)) return 28;
-        if (highlightNodes.includes(d.id)) return 26;
-        return 22;
+        const isBridge = bridgeNodes.includes(d.id);
+        const isHighlight = highlightNodes.includes(d.id);
+        return getNodeRadius(d.name, isBridge, isHighlight);
       })
       .attr('fill', (d) => {
         if (lensMode && dimNodes.includes(d.id)) return '#F1EFE8';
@@ -171,28 +176,38 @@ export default function KnowledgeGraph({
       })
       .attr('stroke-width', 2);
 
-    // 라벨: 원 아래쪽에 배치.
-    // 긴 이름(MAX_LABEL_CHARS 초과)은 말줄임표로 표시하고,
-    // <title> 요소를 추가해 hover 시 전체 이름이 보이도록 한다.
-    // 다른 화면(lensMode 포함)의 동작은 변경하지 않는다.
-    node.append('text')
+    // hover 시 전체 이름 툴팁 표시
+    node.append('title')
+      .text((d) => d.name);
+
+    // 라벨: 원 안 중앙에 배치 (줄바꿈 tspan 지원)
+    // 질문 렌즈에서 흐려진(dim) 노드는 밝은 배경(#F1EFE8)이므로 짙은 회색, 일반 노드는 흰색으로 가독성 확보
+    const textElements = node.append('text')
       .attr('text-anchor', 'middle')
-      .attr('dominant-baseline', 'hanging')
-      // 원 반지름 + 여백(4px)만큼 아래로 이동
-      .attr('dy', (d) => {
-        if (bridgeNodes.includes(d.id)) return 32;
-        if (highlightNodes.includes(d.id)) return 30;
-        return 26;
-      })
-      .attr('font-size', '10px')
+      .attr('font-size', '11.5px')
+      .attr('font-weight', '500')
       .attr('font-family', 'sans-serif')
-      .attr('fill', (d) => lensMode && dimNodes.includes(d.id) ? '#AAAAAA' : '#2D2D2D')
-      .attr('pointer-events', 'none')
-      .text((d) =>
-        d.name.length > MAX_LABEL_CHARS ? d.name.slice(0, MAX_LABEL_CHARS) + '…' : d.name
-      )
-      .append('title')
-        .text((d) => d.name);
+      .attr('fill', (d) => {
+        if (lensMode && dimNodes.includes(d.id)) return '#3D3D3D';
+        return '#FFFFFF';
+      })
+      .attr('pointer-events', 'none');
+
+    // 각 노드 텍스트마다 tspan을 생성해 원 내부 정중앙 수직 정렬
+    textElements.each(function(d) {
+      const textSel = d3.select(this);
+      const { lines } = formatNodeName(d.name);
+      const lineHeight = 14;
+      const startY = -((lines.length - 1) * lineHeight) / 2;
+
+      lines.forEach((lineText, idx) => {
+        textSel.append('tspan')
+          .attr('x', 0)
+          .attr('y', startY + idx * lineHeight)
+          .attr('dominant-baseline', 'central')
+          .text(lineText);
+      });
+    });
 
     simulation.on('tick', () => {
       link

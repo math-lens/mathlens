@@ -83,3 +83,76 @@ export function computeKeywords(
     };
   });
 }
+
+/** 노드 반지름 계산: 최소 30, 이름 길이에 따라 최대 46까지 동적 조절 */
+export function getNodeRadius(name: string, isBridge = false, isHighlight = false): number {
+  const len = (name || '').trim().length;
+  // 기본 최소 30, 글자 수에 따라 점진적으로 증가 (최대 43 + 하이라이트/브릿지 2~3 = 최대 46)
+  let r = 30 + Math.min(13, Math.max(0, (len - 2) * 1.6));
+  if (isBridge) r += 3;
+  else if (isHighlight) r += 2;
+  return Math.min(46, Math.max(30, Math.round(r)));
+}
+
+/**
+ * 노드 이름 줄바꿈 포맷팅:
+ * - 9자 초과 시 9자까지 자르고 '…' 추가
+ * - 한 줄 5~6자 기준, 최대 3줄
+ * - 공백이 있으면 공백 기준으로 먼저 분할
+ */
+export function formatNodeName(rawName: string): { displayName: string; lines: string[] } {
+  const name = (rawName || '').trim();
+  // 9자 넘는 이름만 말줄임(…) 처리
+  const displayName = name.length > 9 ? name.slice(0, 9) + '…' : name;
+
+  // 1. 공백이 있으면 공백 기준으로 먼저 나눈다 (한 줄 5~6자 기준, 최대 3줄)
+  if (displayName.includes(' ')) {
+    const words = displayName.split(/\s+/).filter(Boolean);
+    if (words.length <= 3) {
+      const lines: string[] = [];
+      for (const w of words) {
+        if (w.length > 6) {
+          lines.push(w.slice(0, 6));
+          if (lines.length < 3) lines.push(w.slice(6));
+        } else {
+          lines.push(w);
+        }
+        if (lines.length >= 3) break;
+      }
+      return { displayName, lines: lines.slice(0, 3) };
+    } else {
+      const lines: string[] = [];
+      let cur = '';
+      for (const w of words) {
+        if (!cur) {
+          cur = w;
+        } else if ((cur + ' ' + w).length <= 6) {
+          cur += ' ' + w;
+        } else {
+          lines.push(cur);
+          cur = w;
+        }
+        if (lines.length === 2) break;
+      }
+      if (cur && lines.length < 3) lines.push(cur);
+      return { displayName, lines: lines.slice(0, 3) };
+    }
+  }
+
+  // 2. 공백이 없는 경우 (한 줄 5~6자 기준, 최대 3줄)
+  const len = displayName.length;
+  if (len <= 5) {
+    return { displayName, lines: [displayName] };
+  }
+  if (len <= 8) {
+    // 6~8자: 균형 있게 2줄 분할 (예: 6자 -> 3/3, 7자 -> 4/3, 8자 -> 4/4)
+    const mid = Math.ceil(len / 2);
+    return { displayName, lines: [displayName.slice(0, mid), displayName.slice(mid)] };
+  }
+
+  // 9자 이상 (말줄임 포함 9자 또는 10자): 5자 / 나머지 2줄
+  return {
+    displayName,
+    lines: [displayName.slice(0, 5), displayName.slice(5)],
+  };
+}
