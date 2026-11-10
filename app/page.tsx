@@ -1,9 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { authFetch } from '@/lib/token';
 import Sidebar from '@/components/Sidebar';
+import KnowledgeGraph from '@/components/KnowledgeGraph';
 import Link from 'next/link';
+import { mergeAndComputeKeywords, KeywordResult, GraphData } from '@/lib/graph';
+import { useRouter } from 'next/navigation';
 
 interface RecentDoc {
   id: number;
@@ -12,13 +15,58 @@ interface RecentDoc {
   uploaded_at: string;
 }
 
+// KnowledgeGraph 컴포넌트가 요구하는 타입 (id/from/to 모두 string)
+interface DashNode {
+  id: string;
+  name: string;
+  category: string;
+  description?: string;
+}
+
+interface DashEdge {
+  from: string;
+  to: string;
+  relation: string;
+  weight: number;
+}
+
+// API 응답 원시 타입 (id가 number일 수 있음)
+interface RawGraphNode {
+  id: string | number;
+  name: string;
+  category: string;
+  description?: string;
+}
+
+interface RawGraphEdge {
+  from: string | number;
+  to: string | number;
+  relation: string;
+  weight: number;
+}
+
+interface DashboardData {
+  latestDoneDoc: { id: number; title: string } | null;
+  latestDoneGraph: { nodes: RawGraphNode[]; edges: RawGraphEdge[] };
+  allDoneGraphs: { nodes: { id: number; name: string }[]; edges: { from: number; to: number }[] }[];
+}
+
 export default function Home() {
+  const router = useRouter();
   const [stats, setStats] = useState({ documents: 0, searches: 0, bookmarks: 0 });
-  
   const [recentDocs, setRecentDocs] = useState<RecentDoc[]>([]);
   const [nickname, setNickname] = useState('');
 
+  const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+
+  const graphNodes = useRef<DashNode[]>([]);
+  const graphEdges = useRef<DashEdge[]>([]);
+  const [graphReady, setGraphReady] = useState(false);
+  const [keywords, setKeywords] = useState<KeywordResult[]>([]);
+
   useEffect(() => {
+    // 사용자 통계 로드
     authFetch('/api/users/me')
       .then(res => res.json())
       .then(data => {
@@ -27,13 +75,52 @@ export default function Home() {
       })
       .catch(() => {});
 
+    // 최근 문서 목록 로드
     authFetch('/api/documents?limit=3')
       .then(res => res.json())
       .then(data => {
         if (data.documents) setRecentDocs(data.documents);
       })
       .catch(() => {});
+
+    // 대시보드 전용 API: 지식 그래프 + 키워드 합산
+    authFetch('/api/dashboard')
+      .then(res => res.json())
+      .then((data: DashboardData) => {
+        setDashboardData(data);
+
+        // 최신 done 문서 그래프 파싱 (id를 string으로 변환 — KnowledgeGraph 타입 맞춤)
+        if (data.latestDoneGraph && data.latestDoneGraph.nodes.length > 0) {
+          graphNodes.current = data.latestDoneGraph.nodes.map(n => ({
+            id: String(n.id),
+            name: n.name,
+            category: n.category || '기타',
+            description: n.description || '',
+          })) as DashNode[];
+          graphEdges.current = data.latestDoneGraph.edges.map(e => ({
+            from: String(e.from),
+            to: String(e.to),
+            relation: e.relation || 'related',
+            weight: typeof e.weight === 'number' ? e.weight : 0.8,
+          })) as DashEdge[];
+          setGraphReady(true);
+        }
+
+        // 여러 문서 개념 합산 키워드 계산
+        if (data.allDoneGraphs && data.allDoneGraphs.length > 0) {
+          const graphDataList: GraphData[] = data.allDoneGraphs.map(g => ({
+            nodes: g.nodes.map(n => ({ id: String(n.id), name: n.name })),
+            edges: g.edges.map(e => ({ from: String(e.from), to: String(e.to) })),
+          }));
+          const kws = mergeAndComputeKeywords(graphDataList, 10);
+          setKeywords(kws);
+        }
+      })
+      .catch(() => {})
+      .finally(() => setDashboardLoading(false));
   }, []);
+
+  const latestDoneDocId = dashboardData?.latestDoneDoc?.id ?? null;
 
   return (
     <div className="flex min-h-screen">
@@ -50,7 +137,9 @@ export default function Home() {
             </p>
           </div>
           <div className="w-10 h-10 bg-[#534AB7] rounded-full flex items-center justify-center">
-            <span className="text-white font-bold">U</span>
+            <span className="text-white font-bold">
+              {nickname ? nickname.charAt(0).toUpperCase() : 'U'}
+            </span>
           </div>
         </div>
 
@@ -74,12 +163,29 @@ export default function Home() {
         <div className="bg-white rounded-2xl p-6 border border-gray-100 mb-8">
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-semibold text-[#2D2D2D]">🔗 내 지식 네트워크</h2>
-            <Link href="/analysis" className="text-xs text-[#534AB7] hover:underline">
-              전체 화면으로 보기 →
-            </Link>
+            {latestDoneDocId ? (
+              <Link
+                href={`/analysis?id=${latestDoneDocId}`}
+                className="text-xs text-[#534AB7] hover:underline"
+              >
+                전체 화면으로 보기 →
+              </Link>
+            ) : (
+              <span className="text-xs text-gray-300">전체 화면으로 보기 →</span>
+            )}
           </div>
-          <div className="bg-[#F5F0EB] rounded-xl h-[200px] flex items-center justify-center">
-            <p className="text-gray-400 text-sm">문서를 업로드하면 지식 그래프가 표시됩니다</p>
+          <div className="bg-[#F5F0EB] rounded-xl h-[200px] flex items-center justify-center overflow-hidden">
+            {dashboardLoading ? (
+              <p className="text-gray-400 text-sm animate-pulse">그래프를 불러오는 중...</p>
+            ) : graphReady && graphNodes.current.length > 0 ? (
+              <KnowledgeGraph
+                // DashNode.id는 String(n.id)로 변환했으므로 항상 string — 단언 필요
+                nodes={graphNodes.current as { id: string; name: string; category: string }[]}
+                edges={graphEdges.current as { from: string; to: string; relation: string; weight: number }[]}
+              />
+            ) : (
+              <p className="text-gray-400 text-sm">문서를 업로드하면 지식 그래프가 표시됩니다</p>
+            )}
           </div>
         </div>
 
@@ -129,29 +235,28 @@ export default function Home() {
             </div>
           </div>
 
-          {/* 인기 키워드 */}
+          {/* 내 핵심 키워드 */}
           <div>
-            <h2 className="font-semibold text-[#2D2D2D] mb-4">인기 키워드</h2>
+            <h2 className="font-semibold text-[#2D2D2D] mb-4">내 핵심 키워드</h2>
             <div className="bg-white rounded-2xl p-4 border border-gray-100">
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { word: '인공지능', size: 'text-xl' },
-                  { word: '데이터분석', size: 'text-sm' },
-                  { word: '딥러닝', size: 'text-lg' },
-                  { word: '통계학', size: 'text-base' },
-                  { word: '미적분', size: 'text-2xl' },
-                  { word: '확률', size: 'text-sm' },
-                  { word: '행렬', size: 'text-base' },
-                  { word: '벡터', size: 'text-lg' },
-                ].map((kw) => (
-                  <span
-                    key={kw.word}
-                    className={`${kw.size} font-bold text-[#534AB7] cursor-pointer hover:text-[#3C3489]`}
-                  >
-                    {kw.word}
-                  </span>
-                ))}
-              </div>
+              {dashboardLoading ? (
+                <p className="text-xs text-gray-300 animate-pulse">키워드 계산 중...</p>
+              ) : keywords.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {keywords.map((kw) => (
+                    <span
+                      key={kw.word}
+                      className={`${kw.size} font-bold text-[#534AB7] cursor-pointer hover:text-[#3C3489]`}
+                      onClick={() => router.push(`/search?q=${encodeURIComponent(kw.word)}`)}
+                      title={`연결도: ${kw.degree}`}
+                    >
+                      {kw.word}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-gray-400">분석된 문서가 없어 키워드가 없습니다</p>
+              )}
             </div>
 
             {/* 즐겨찾기 수 */}

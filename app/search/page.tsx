@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import Sidebar from '@/components/Sidebar';
 import Link from 'next/link';
 import { authFetch } from '@/lib/token';
+import { useSearchParams } from 'next/navigation';
 
 const TYPE_LABELS = [
   { value: 'concept',  label: '개념' },
@@ -19,21 +20,24 @@ interface SearchResultItem {
   document_id?: string;
 }
 
-export default function SearchPage() {
-  const [query, setQuery] = useState('');
+function SearchContent() {
+  const searchParams = useSearchParams();
+  const initialQuery = searchParams.get('q') || '';
+
+  const [query, setQuery] = useState(initialQuery);
   const [type, setType] = useState('concept');
   const [searched, setSearched] = useState(false);
-  
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [bookmarks, setBookmarks] = useState<string[]>([]);
 
-  const handleSearch = async () => {
-    if (!query.trim()) return;
+  const handleSearch = async (q?: string) => {
+    const searchQuery = q ?? query;
+    if (!searchQuery.trim()) return;
     setSearched(true);
 
     try {
       const res = await authFetch(
-        `/api/search?q=${encodeURIComponent(query)}&type=${type}`
+        `/api/search?q=${encodeURIComponent(searchQuery)}&type=${type}`
       );
       const data = await res.json();
       if (data.results) setResults(data.results);
@@ -41,6 +45,15 @@ export default function SearchPage() {
       console.error('검색 오류');
     }
   };
+
+  // q 쿼리 파라미터가 있으면 마운트 시 자동 검색
+  useEffect(() => {
+    if (initialQuery.trim()) {
+      setQuery(initialQuery);
+      handleSearch(initialQuery);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialQuery]);
 
   const toggleBookmark = (id: string) => {
     setBookmarks(prev =>
@@ -72,7 +85,7 @@ export default function SearchPage() {
               className="flex-1 border border-gray-200 rounded-xl px-4 py-3 text-sm outline-none focus:border-[#534AB7]"
             />
             <button
-              onClick={handleSearch}
+              onClick={() => handleSearch()}
               className="bg-[#534AB7] text-white px-6 py-3 rounded-xl text-sm font-medium hover:bg-[#3C3489] transition-colors"
             >
               검색하기
@@ -136,7 +149,7 @@ export default function SearchPage() {
                         {bookmarks.includes(result.id) ? '⭐' : '☆'}
                       </button>
                       <Link
-                        href="/analysis"
+                        href={result.document_id ? `/analysis?id=${result.document_id}` : '/analysis'}
                         className="text-xs text-[#534AB7] bg-[#EEEDFE] px-3 py-1.5 rounded-lg hover:bg-[#D8D5F5] transition-colors"
                       >
                         보기
@@ -163,5 +176,13 @@ export default function SearchPage() {
         )}
       </main>
     </div>
+  );
+}
+
+export default function SearchPage() {
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-gray-500">로딩 중...</div>}>
+      <SearchContent />
+    </Suspense>
   );
 }

@@ -299,3 +299,35 @@
   6. `__tests__/integration/userProfile.test.ts`: 닉네임 및 비밀번호 변경 통합 테스트 15건 추가 (in-memory mock, bcrypt 실제 검증 포함).
 - 결과: `npm test` 17개 스위트, 213개 테스트 전체 PASS
 - 유형: API 미구현/미연결
+
+---
+
+### E-20. 홈 대시보드 샘플 데이터 노출 (지식 네트워크·인기 키워드 미연결)
+
+- 증상:
+  1. `app/page.tsx` "🔗 내 지식 네트워크" 카드가 항상 "문서를 업로드하면 지식 그래프가 표시됩니다" 플레이스홀더만 보여줌 — done 문서가 있어도 그래프가 렌더링되지 않음.
+  2. "인기 키워드" 카드에 `인공지능`, `딥러닝`, `미적분`, `확률`, `벡터` 등 하드코딩된 8개 고정 단어가 노출됨.
+  3. "전체 화면으로 보기" 링크가 `/analysis`로 고정 (문서 id 없음).
+  4. "내 활동" 숫자(즐겨찾기/총 검색/총 문서)는 `/api/users/me`에서 실제 DB 값으로 조회 중 — 정상.
+- 원인: 화면 레이아웃을 먼저 만들고 데이터 연결을 후순위로 미뤄, 플레이스홀더/하드코딩 상태로 방치됨.
+- 수정 내용:
+  1. `lib/graph.ts`: `GraphData` 인터페이스 및 `mergeAndComputeKeywords(graphs, limit)` 순수 함수 추가.
+     - 여러 문서의 그래프를 병합(같은 이름 노드는 degree 합산), 상위 limit개를 연결 수 내림차순·가나다 오름차순으로 반환.
+  2. `app/api/dashboard/route.ts` 신규 생성 (`GET /api/dashboard`):
+     - 본인 데이터만 조회, 비로그인 시 401.
+     - `latestDoneDoc`: 가장 최근 status='done' 문서 id/title.
+     - `latestDoneGraph`: 해당 문서의 노드/엣지 (단일 조회).
+     - `allDoneGraphs`: 모든 done 문서의 노드/엣지 (N+1 방지 — 단 2개 `ANY($ids)` 쿼리).
+  3. `app/page.tsx` 대시보드 전면 개편:
+     - `/api/dashboard` 단일 요청으로 그래프·키워드 데이터 로드.
+     - "🔗 내 지식 네트워크": done 문서 있으면 `KnowledgeGraph` 미리보기, 없으면 안내 문구 유지. 로딩 중 깜빡임 방지(로딩 상태 별도 관리).
+     - "전체 화면으로 보기": done 문서 있으면 `/analysis?id=<id>`, 없으면 비활성 텍스트.
+     - "인기 키워드" → **"내 핵심 키워드"** (제목 변경): 하드코딩 제거, `mergeAndComputeKeywords`로 실제 개념 계산. 클릭 시 `/search?q=<키워드>` 이동. 키워드 없으면 "분석된 문서가 없어 키워드가 없습니다" 안내.
+     - 아바타 이니셜을 닉네임 첫 글자로 동적 렌더링.
+  4. `app/search/page.tsx`: `Suspense` + `useSearchParams` 로 `q` 쿼리 파라미터 자동 감지 → 마운트 시 자동 검색 실행. "보기" 링크에 `document_id` 반영.
+  5. `__tests__/unit/mergeKeywords.test.ts`: mergeAndComputeKeywords 단위 테스트 8건 추가.
+  6. `__tests__/integration/dashboard.test.ts`: GET /api/dashboard 통합 테스트 5건 추가 (비로그인 401, done 없음, 최신 done, 본인 데이터만, 여러 done 문서).
+- 결과:
+  - `npm test` 19개 스위트, 226개 테스트 전체 PASS
+  - `npm run build` 성공 (TypeScript 0 errors, 31개 라우트 빌드 완료, `/api/dashboard` 추가 확인)
+- 유형: 화면/데이터 미연결

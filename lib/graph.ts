@@ -1,6 +1,11 @@
 // lib/graph.ts
 // 그래프 연결 중심성 및 핵심 키워드 계산 순수 함수 (DB 및 React 의존 없음)
 
+export interface GraphData {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
 export interface GraphNode {
   id: number | string;
   name: string;
@@ -155,4 +160,70 @@ export function formatNodeName(rawName: string): { displayName: string; lines: s
     displayName,
     lines: [displayName.slice(0, 5), displayName.slice(5)],
   };
+}
+
+/**
+ * 여러 문서의 그래프 데이터를 병합하여 핵심 키워드를 계산한다.
+ *
+ * - 문서마다 고유한 노드 ID가 충돌하지 않도록 `doc_<index>_<id>` 접두어를 붙여 가상 ID 생성
+ * - 같은 이름(name)의 노드는 하나로 합산: 각 문서에서의 연결 수(degree)를 모두 더함
+ * - 최종 limit개를 degree 내림차순, 동점은 한국어 가나다 오름차순으로 반환
+ */
+export function mergeAndComputeKeywords(
+  graphs: GraphData[],
+  limit = 10
+): KeywordResult[] {
+  if (!Array.isArray(graphs) || graphs.length === 0) return [];
+
+  // 이름별 총 degree 합산
+  const nameToTotalDegree = new Map<string, number>();
+
+  for (let gi = 0; gi < graphs.length; gi++) {
+    const { nodes, edges } = graphs[gi];
+    if (!nodes || nodes.length === 0) continue;
+
+    // 각 문서 내에서 degree 계산 (노드 ID를 가상 접두어로 구분)
+    const prefixedNodes: GraphNode[] = nodes.map((n) => ({
+      id: `doc_${gi}_${n.id}`,
+      name: n.name,
+    }));
+    const prefixedEdges: GraphEdge[] = edges
+      ? edges.map((e) => ({
+          from: `doc_${gi}_${e.from}`,
+          to: `doc_${gi}_${e.to}`,
+        }))
+      : [];
+
+    const degrees = computeDegreeCentrality(prefixedNodes, prefixedEdges);
+
+    for (const n of prefixedNodes) {
+      const deg = degrees.get(String(n.id)) ?? 0;
+      nameToTotalDegree.set(n.name, (nameToTotalDegree.get(n.name) ?? 0) + deg);
+    }
+  }
+
+  if (nameToTotalDegree.size === 0) return [];
+
+  const scored = Array.from(nameToTotalDegree.entries()).map(([word, degree]) => ({
+    word,
+    degree,
+  }));
+
+  scored.sort((x, y) => y.degree - x.degree || x.word.localeCompare(y.word, 'ko'));
+
+  const top = scored.slice(0, Math.max(0, limit));
+  const maxDegree = top.length > 0 ? top[0].degree : 0;
+
+  return top.map(({ word, degree }) => {
+    const ratio = maxDegree === 0 ? 0 : degree / maxDegree;
+    const idx =
+      maxDegree === 0
+        ? 4
+        : Math.min(KEYWORD_SIZES.length - 1, Math.floor((1 - ratio) * KEYWORD_SIZES.length));
+    return {
+      word,
+      degree,
+      size: KEYWORD_SIZES[idx],
+    };
+  });
 }
