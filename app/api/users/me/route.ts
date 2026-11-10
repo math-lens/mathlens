@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { verifyToken, unauthorized } from '@/lib/auth';
 import bcrypt from 'bcryptjs';
+import { validateNickname } from '@/lib/userUtils';
 
 // 프로필 조회
 export async function GET(req: NextRequest) {
@@ -62,65 +63,55 @@ export async function GET(req: NextRequest) {
   }
 }
 
-// 프로필 수정
+// 닉네임 수정
 export async function PATCH(req: NextRequest) {
   const user = verifyToken(req);
   if (!user) return unauthorized();
 
   try {
-    const { nickname, current_password, new_password } = await req.json();
+    const body = await req.json();
+    const { nickname } = body;
 
-    // 비밀번호 변경
-    if (current_password && new_password) {
-      if (new_password.length < 8) {
-        return NextResponse.json(
-          { message: '새 비밀번호는 8자 이상이어야 합니다.' },
-          { status: 400 }
-        );
-      }
-
-      const userResult = await pool.query(
-        'SELECT password_hash FROM users WHERE id = $1',
-        [user.userId]
+    // 닉네임 검증
+    const validation = validateNickname(nickname);
+    if (!validation.valid) {
+      return NextResponse.json(
+        { message: validation.error },
+        { status: 400 }
       );
-
-      const isValid = await bcrypt.compare(
-        current_password,
-        userResult.rows[0].password_hash
-      );
-
-      if (!isValid) {
-        return NextResponse.json(
-          { message: '현재 비밀번호가 올바르지 않습니다.' },
-          { status: 401 }
-        );
-      }
-
-      const new_hash = await bcrypt.hash(new_password, 10);
-      await pool.query(
-        'UPDATE users SET password_hash = $1 WHERE id = $2',
-        [new_hash, user.userId]
-      );
-
-      return NextResponse.json({ message: '비밀번호가 변경되었습니다.' });
     }
 
-    // 닉네임 수정
-    if (nickname) {
+    try {
       const result = await pool.query(
-        'UPDATE users SET nickname = $1 WHERE id = $2 RETURNING id, nickname',
-        [nickname, user.userId]
+        'UPDATE users SET nickname = $1 WHERE id = $2 RETURNING id, email, nickname',
+        [validation.trimmed, user.userId]
       );
+
+      if (result.rows.length === 0) {
+        return NextResponse.json(
+          { message: '사용자를 찾을 수 없습니다.' },
+          { status: 404 }
+        );
+      }
 
       return NextResponse.json(result.rows[0]);
+    } catch (dbError: unknown) {
+      // 닉네임 unique 제약 위반 처리
+      if (
+        dbError &&
+        typeof dbError === 'object' &&
+        'code' in dbError &&
+        (dbError as { code: string }).code === '23505'
+      ) {
+        return NextResponse.json(
+          { message: '이미 사용 중인 닉네임입니다.' },
+          { status: 409 }
+        );
+      }
+      throw dbError;
     }
-
-    return NextResponse.json(
-      { message: '수정할 내용이 없습니다.' },
-      { status: 400 }
-    );
   } catch (error) {
-    console.error('프로필 수정 오류:', error);
+    console.error('닉네임 수정 오류:', error);
     return NextResponse.json(
       { message: '서버 오류가 발생했습니다.' },
       { status: 500 }

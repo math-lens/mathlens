@@ -271,3 +271,31 @@
 - 교훈: LLM의 출력은 본질적으로 비결정적(non-deterministic)이므로, 한 번의 테스트 성공이 안전성을 보장하지 않는다. 출력 길이 상한 확보, 전처리(대괄호 슬라이싱), 엄격한 스키마 검증, 자동 재시도, 상세 실패 로깅(앞/끝 부분)을 계층형으로 구축해야 프로덕션 안정성을 담보할 수 있다.
 - 결과: `npm test` 15개 스위트, 181개 테스트 전체 PASS
 - 유형: 외부 API 응답 / LLM 파싱 결함
+
+
+### E-19. 마이페이지 닉네임 및 비밀번호 변경 API 미연결/검증 부재 결함
+
+- 발생 시점: 사용자가 마이페이지(`/mypage`)에서 닉네임 수정 또는 비밀번호 변경을 시도할 때
+- 증상:
+  1. **닉네임**: 입력 필드에 닉네임을 수정할 수 있으나 "저장" 버튼 클릭 시 아무 동작도 하지 않음. 새로고침 시 원래 닉네임으로 돌아감.
+  2. **비밀번호 변경**: "비밀번호 변경 →" 버튼이 존재하나 `onClick` 핸들러가 없어 아무 동작도 하지 않음. 비밀번호 입력 폼 자체도 미구현.
+- 원인:
+  1. `app/mypage/page.tsx`의 "저장" 버튼이 `setEditing(!editing)`만 토글하고 실제 `PATCH /api/users/me` API 호출 없음.
+  2. `app/api/users/me/route.ts`의 기존 `PATCH` 핸들러: 닉네임 trim/길이 검증 없음, 빈 문자열 허용, 409 중복 처리 없음, 현재 비밀번호와 동일 여부 미검사, `confirm_password` 미검증.
+  3. 비밀번호 변경 버튼에 `onClick` 핸들러 미연결, 비밀번호 입력 UI 자체가 미구현.
+  4. 비밀번호 변경 전용 엔드포인트(`/api/users/me/password`) 미존재.
+- 해결 내용:
+  1. `lib/userUtils.ts`: `validateNickname` (trim 후 1~20자 검증) 및 `validatePasswordChange` (최소 8자, 현재와 다름, 확인 일치) 순수 검증 함수 분리 구현.
+  2. `app/api/users/me/route.ts` 재작성:
+     - `GET`: 기존 프로필+통계 조회 유지.
+     - `PATCH`: 닉네임 전용으로 단순화. `validateNickname`으로 서버 검증(빈값·21자이상 → 400), `UPDATE … RETURNING` 후 pg 오류코드 `23505` → 409 반환.
+     - 기존 비밀번호 변경 로직은 전용 라우트로 이전.
+  3. `app/api/users/me/password/route.ts` 신규 생성: `PATCH` 핸들러, 인증 필수(401), 필드 누락(400), 8자 미만(400), 확인 불일치(400), 현재와 동일(400), bcrypt 현재 비밀번호 검증 실패(400), 통과 시 bcrypt hash 저장, 비밀번호는 로그/응답에 절대 미노출.
+  4. `app/mypage/page.tsx` 전면 개편:
+     - 닉네임 수정: "프로필 수정" → 편집 모드, "저장" 클릭 시 `PATCH /api/users/me` 호출, 성공 시 state 즉시 반영 및 아바타 이니셜 업데이트, 인라인 성공/실패 메시지.
+     - 비밀번호 변경: 토글 가능한 인라인 폼(현재/새/확인 비밀번호), `PATCH /api/users/me/password` 호출, 성공 시 입력 초기화, 인라인 성공/실패 메시지.
+     - 아바타 이니셜을 닉네임 첫 글자로 동적 렌더링.
+  5. `__tests__/unit/userValidation.test.ts`: validateNickname/validatePasswordChange 단위 테스트 17건 추가.
+  6. `__tests__/integration/userProfile.test.ts`: 닉네임 및 비밀번호 변경 통합 테스트 15건 추가 (in-memory mock, bcrypt 실제 검증 포함).
+- 결과: `npm test` 17개 스위트, 213개 테스트 전체 PASS
+- 유형: API 미구현/미연결
