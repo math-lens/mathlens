@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { verifyToken, unauthorized } from '@/lib/auth';
-import bcrypt from 'bcryptjs';
 import { validateNickname } from '@/lib/userUtils';
 
 // 프로필 조회
