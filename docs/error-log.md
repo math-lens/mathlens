@@ -331,3 +331,52 @@
   - `npm test` 19개 스위트, 226개 테스트 전체 PASS
   - `npm run build` 성공 (TypeScript 0 errors, 31개 라우트 빌드 완료, `/api/dashboard` 추가 확인)
 - 유형: 화면/데이터 미연결
+
+---
+
+### E-21. 마이페이지 및 라이브러리 하드코딩 샘플 데이터 노출
+
+- 증상: 샘플 데이터 노출
+  1. `app/mypage/page.tsx`: "최근 활동 히스토리"에 실제 DB 기록 대신 고정 배열(양자역학의 기초 원리.pdf 분석 완료, 슈뢰딩거 개념 검색, 신경망 아키텍처 즐겨찾기 추가, 통계학 기초.pdf 업로드, 미분 개념 검색)이 노출됨. 또한 실제 기능이 없는 "현재 등급 Premium / 등급 변경" 박스가 노출됨.
+  2. `app/library/page.tsx`: 문서가 없을 때(`docs.length === 0`)나 API 호출 실패 시 실제 빈 화면이나 오류 화면 대신 `SAMPLE_DOCS` 고정 목록(양자역학, 신경망 아키텍처, 2025 마케팅 트렌드, 선형대수학 개론, 통계학 기초)이 폴백으로 노출됨. 북마크 초기 상태도 `['1', '2']`로 하드코딩되어 있었음.
+- 원인: 폴백/고정 데이터
+  1. 마이페이지 최근 활동 히스토리가 백엔드 API와 연결되지 않은 채 고정 mockup 배열로 렌더링되고 있었음.
+  2. 라이브러리 페이지에 `const allDocs = docs.length > 0 ? docs : SAMPLE_DOCS` 폴백 삼항 연산자가 남아있어 문서가 없거나 API 응답 전/실패 시에도 가짜 샘플 문서 5건이 노출됨.
+- 수정 내용:
+  1. `lib/activityUtils.ts` 신규 생성:
+     - `ActivityItem` 인터페이스 정의.
+     - `mergeActivities(sources, limit)`: 여러 출처(문서, 즐겨찾기, 검색, 퀴즈, Q&A)의 활동을 병합, `created_at` 최신순 정렬 및 상한(기본 10개) 처리, 빈 배열 대응 순수 함수.
+     - `formatRelativeTime(date, now)`: "방금 전 / n분 전 / n시간 전 / YYYY.MM.DD" 상대 시각 포맷 순수 함수.
+     - `getQuizAction(score)`: `quiz_attempts`의 `score`가 정답 개수(0~3개)로 저장됨을 확인하고 `lib/quizConstants.ts`의 `PASS_THRESHOLD`(2) 기준으로 2개 이상일 때 '개념 정복', 미만일 때 '퀴즈 제출'로 판별하는 순수 함수.
+     - `getActivityIcon(actionOrType)`: 각 활동 종류에 맞는 아이콘 반환.
+  2. `app/api/users/me/activities/route.ts` 신규 생성 (`GET /api/users/me/activities`):
+     - 인증 필수(비로그인 시 401).
+     - 본인 데이터만 격리 조회(`WHERE user_id = $1`).
+     - 단일 `UNION ALL` 쿼리로 N+1 문제 없이 문서(업로드/완료/실패), 즐겨찾기 추가, 검색, 퀴즈 제출/개념 정복, 질문 작성, 답변 작성을 병합 조회.
+     - 퀴즈 활동 액션 판정 시 80점 대신 `PASS_THRESHOLD`(2개 정답)를 import하여 `qa.score >= ${PASS_THRESHOLD}` 적용.
+     - 검색 링크는 `encodeURIComponent` 처리, 각 항목 링크(`/analysis?id=`, `/qa/[id]`, `/search?q=`) 반환.
+  3. `app/mypage/page.tsx` 개편:
+     - 고정 활동 배열 제거 및 `/api/users/me/activities` 연동.
+     - 클릭 시 관련 화면(`/analysis?id=`, `/qa/[id]`, `/search?q=`) 이동, 이동 불가 항목(실패 문서 등)은 일반 텍스트 표시.
+     - 활동 기록 없을 시 "아직 활동 기록이 없습니다" 표시.
+     - "현재 등급 Premium / 등급 변경" 박스 전면 제거.
+     - "정복한 개념", "총 탐색 횟수", "총 문서 수"는 기존 `/api/users/me`의 실제 DB 집계 값임을 점검 확인.
+  4. `lib/libraryUtils.ts` 신규 생성:
+     - `resolveLibraryViewState({ loading, error, docs })`: 로딩/오류/빈 화면/정상 목록 상태를 엄격히 판별하는 순수 함수.
+     - `filterLibraryDocs(docs, query)`: 문서 검색 필터 순수 함수.
+  5. `app/library/page.tsx` 개편:
+     - `SAMPLE_DOCS` 고정 상수 및 폴백 삼항 연산자 완전 제거.
+     - 북마크 초기값 `['1', '2']` 제거(`[]` 초기화).
+     - 로딩 상태: "문서 목록을 불러오는 중..." 스피너 표시로 깜빡임 방지.
+     - 오류 상태: "목록을 불러오지 못했습니다. 다시 시도" 메시지 및 재시도 버튼 제공.
+     - 빈 상태: "아직 업로드한 문서가 없습니다" 및 "새 문서 업로드" 버튼 제공.
+     - 정상 상태: 검색 필터링 및 "전체 N개 문서" 문구가 100% 실제 데이터 기반으로 작동.
+  6. 테스트 추가:
+     - `__tests__/unit/activityLogic.test.ts`: 활동 합치기/정렬/상한/빈 결과/상대시각/아이콘 단위 테스트 및 퀴즈 통과 경계값(1/3, 2/3, 3/3, 0/3) 테스트 (16건).
+     - `__tests__/unit/libraryLogic.test.ts`: 뷰 상태 판별(로딩, 오류, 빈 화면, 정상) 및 검색 필터링 단위 테스트 (7건).
+     - `__tests__/integration/userActivities.test.ts`: 활동 API 인증(비로그인 401, 토큰 오류 401), 본인 데이터 격리, 빈 결과, 퀴즈 PASS_THRESHOLD SQL 검증 통합 테스트 (5건).
+- 결과:
+  - `npm test`: 22개 스위트, 254개 테스트 전체 PASS (기존 테스트 226개 + 신규 28개)
+  - `npm run build`: 성공 (TypeScript 0 errors, 32개 라우트 정상 번들링)
+  - `git grep`: 샘플 문자열 잔존 0건 확인
+- 유형: 화면/데이터 미연결

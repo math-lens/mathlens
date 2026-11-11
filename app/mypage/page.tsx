@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import Sidebar from '@/components/Sidebar';
 import { authFetch } from '@/lib/token';
 import { validateNickname, validatePasswordChange } from '@/lib/userUtils';
+import { ActivityItem, formatRelativeTime, getActivityIcon } from '@/lib/activityUtils';
 
 export default function MyPage() {
   const [editing, setEditing] = useState(false);
@@ -22,6 +24,10 @@ export default function MyPage() {
   const [passwordStatus, setPasswordStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [passwordSaving, setPasswordSaving] = useState(false);
 
+  // 최근 활동 히스토리
+  const [activities, setActivities] = useState<ActivityItem[]>([]);
+  const [activitiesLoading, setActivitiesLoading] = useState(true);
+
   useEffect(() => {
     authFetch('/api/users/me')
       .then(res => res.json())
@@ -34,6 +40,20 @@ export default function MyPage() {
         if (data.stats) setStats(data.stats);
       })
       .catch(() => {});
+
+    // 최근 활동 조회
+    setActivitiesLoading(true);
+    authFetch('/api/users/me/activities')
+      .then(res => res.json())
+      .then(data => {
+        if (data.activities && Array.isArray(data.activities)) {
+          setActivities(data.activities);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        setActivitiesLoading(false);
+      });
   }, []);
 
   // 닉네임 수정 시작
@@ -286,20 +306,6 @@ export default function MyPage() {
                     </form>
                   )}
                 </div>
-
-                {/* 등급 */}
-                <div className="mt-4 p-4 bg-[#EEEDFE] rounded-xl flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="text-lg">💎</span>
-                    <div>
-                      <p className="text-xs text-gray-400">현재 등급</p>
-                      <p className="text-sm font-bold text-[#534AB7]">Premium</p>
-                    </div>
-                  </div>
-                  <button className="text-xs text-[#534AB7] bg-white px-3 py-1.5 rounded-lg hover:bg-gray-50 transition-colors">
-                    등급 변경
-                  </button>
-                </div>
               </div>
             </div>
           </div>
@@ -308,23 +314,55 @@ export default function MyPage() {
           <div>
             <div className="bg-white rounded-2xl p-5 border border-gray-100">
               <h2 className="font-semibold text-[#2D2D2D] mb-4">최근 활동 히스토리</h2>
-              <div className="flex flex-col gap-3">
-                {[
-                  { icon: '✅', title: '분석 완료', sub: '양자역학의 기초 원리.pdf 분석 완료' },
-                  { icon: '🔍', title: '개념 검색', sub: '슈뢰딩거 개념 검색' },
-                  { icon: '⭐', title: '즐겨찾기', sub: '신경망 아키텍처 즐겨찾기 추가' },
-                  { icon: '📤', title: '업로드', sub: '통계학 기초.pdf 업로드' },
-                  { icon: '🔍', title: '개념 검색', sub: '미분 개념 검색' },
-                ].map((item, i) => (
-                  <div key={i} className="flex items-start gap-3 p-3 rounded-xl hover:bg-gray-50 transition-colors">
-                    <span className="text-lg">{item.icon}</span>
-                    <div>
-                      <p className="text-sm font-medium text-[#2D2D2D]">{item.title}</p>
-                      <p className="text-xs text-gray-400 mt-0.5">{item.sub}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              {activitiesLoading ? (
+                <div className="py-8 text-center text-sm text-gray-400">
+                  활동 기록 불러오는 중...
+                </div>
+              ) : activities.length === 0 ? (
+                <div className="py-8 text-center text-sm text-gray-400">
+                  아직 활동 기록이 없습니다
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {activities.map((item, i) => {
+                    const content = (
+                      <>
+                        <span className="text-lg flex-shrink-0">{getActivityIcon(item.action)}</span>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-sm font-medium text-[#2D2D2D] truncate">{item.action}</p>
+                            <span className="text-xs text-gray-400 flex-shrink-0">
+                              {formatRelativeTime(item.created_at)}
+                            </span>
+                          </div>
+                          <p className="text-xs text-gray-500 mt-0.5 truncate">{item.title}</p>
+                        </div>
+                      </>
+                    );
+
+                    if (item.link) {
+                      return (
+                        <Link
+                          key={i}
+                          href={item.link}
+                          className="flex items-start gap-3 p-3 rounded-xl hover:bg-gray-50 transition-colors cursor-pointer"
+                        >
+                          {content}
+                        </Link>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={i}
+                        className="flex items-start gap-3 p-3 rounded-xl"
+                      >
+                        {content}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         </div>
