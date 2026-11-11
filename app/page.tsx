@@ -127,20 +127,13 @@ export default function Home() {
       <Sidebar />
       <main className="ml-[220px] flex-1 p-8">
         {/* 상단 인사 */}
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <h1 className="text-2xl font-bold text-[#2D2D2D]">
-              안녕하세요, {nickname || '사용자'}님! 👋
-            </h1>
-            <p className="text-gray-500 text-sm mt-1">
-              오늘도 새로운 지식을 연결하고 인사이트를 발견해보세요.
-            </p>
-          </div>
-          <div className="w-10 h-10 bg-[#534AB7] rounded-full flex items-center justify-center">
-            <span className="text-white font-bold">
-              {nickname ? nickname.charAt(0).toUpperCase() : 'U'}
-            </span>
-          </div>
+        <div className="mb-8">
+          <h1 className="text-2xl font-bold text-[#2D2D2D]">
+            안녕하세요, {nickname || '사용자'}님! 👋
+          </h1>
+          <p className="text-gray-500 text-sm mt-1">
+            오늘도 새로운 지식을 연결하고 인사이트를 발견해보세요.
+          </p>
         </div>
 
         {/* 통계 카드 */}

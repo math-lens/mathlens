@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Sidebar from '@/components/Sidebar';
 import { authFetch } from '@/lib/token';
-import { validateNickname, validatePasswordChange } from '@/lib/userUtils';
+import { validateNickname, validatePasswordChange, getAvatarInitial } from '@/lib/userUtils';
 import { ActivityItem, formatRelativeTime, getActivityIcon } from '@/lib/activityUtils';
 
 export default function MyPage() {
@@ -87,6 +87,11 @@ export default function MyPage() {
         setNicknameInput(data.nickname);
         setEditing(false);
         setNicknameStatus({ type: 'success', message: '닉네임이 변경되었습니다.' });
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('nicknameChanged', { detail: { nickname: data.nickname } })
+          );
+        }
       } else {
         setNicknameStatus({ type: 'error', message: data.message || '닉네임 변경에 실패했습니다.' });
       }
@@ -145,7 +150,7 @@ export default function MyPage() {
   };
 
   // 아바타 이니셜
-  const avatarLetter = nickname ? nickname[0].toUpperCase() : '?';
+  const avatarLetter = getAvatarInitial(nickname);
 
   return (
     <div className="flex min-h-screen">

@@ -25,6 +25,25 @@ export function validateNickname(nickname: unknown): NicknameValidationResult {
   return { valid: true, trimmed };
 }
 
+/**
+ * 닉네임에서 아바타로 표시할 첫 글자를 추출한다.
+ * 한글, 영문, 이모지(서로게이트 페어 등)가 깨지지 않도록 Array.from을 사용한다.
+ * 앞뒤 공백을 제거한 후 첫 글자를 추출하며, 영문은 대문자로 변환한다.
+ * 닉네임이 없거나 공백만 있는 경우 기본값 defaultChar (기본 '?')를 반환한다.
+ */
+export function getAvatarInitial(nickname?: string | null, defaultChar = '?'): string {
+  if (!nickname || typeof nickname !== 'string') {
+    return defaultChar;
+  }
+  const trimmed = nickname.trim();
+  if (trimmed.length === 0) {
+    return defaultChar;
+  }
+  const chars = Array.from(trimmed);
+  const firstChar = chars[0];
+  return firstChar.toUpperCase();
+}
+
 /** 비밀번호 변경 검증 결과 */
 export interface PasswordValidationResult {
   valid: boolean;

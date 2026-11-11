@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { authFetch } from '@/lib/token';
+import { getAvatarInitial } from '@/lib/userUtils';
 
 interface BookmarkItem {
   id: number;
@@ -18,8 +19,10 @@ export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
+  const [nickname, setNickname] = useState<string | null>(null);
 
   useEffect(() => {
+    // 북마크 로드
     authFetch('/api/bookmarks')
       .then((res) => {
         if (!res.ok) return null;
@@ -31,6 +34,32 @@ export default function Sidebar() {
         }
       })
       .catch(() => {});
+
+    // 유저 닉네임 로드
+    authFetch('/api/users/me')
+      .then((res) => {
+        if (!res.ok) return null;
+        return res.json();
+      })
+      .then((data) => {
+        if (data && data.nickname) {
+          setNickname(data.nickname);
+        }
+      })
+      .catch(() => {});
+
+    // 닉네임 변경 커스텀 이벤트 수신 (마이페이지에서 수정 시 즉시 반영)
+    const handleNicknameChange = (e: Event) => {
+      const customEvent = e as CustomEvent<{ nickname?: string }>;
+      if (customEvent.detail?.nickname) {
+        setNickname(customEvent.detail.nickname);
+      }
+    };
+
+    window.addEventListener('nicknameChanged', handleNicknameChange);
+    return () => {
+      window.removeEventListener('nicknameChanged', handleNicknameChange);
+    };
   }, []);
 
   const menuItems = [
@@ -97,7 +126,9 @@ export default function Sidebar() {
           className="flex items-center gap-2 px-2 py-2 rounded-lg hover:bg-gray-50 transition-colors"
         >
           <div className="w-7 h-7 bg-[#534AB7] rounded-full flex items-center justify-center">
-            <span className="text-white text-xs">U</span>
+            <span className="text-white text-xs font-medium">
+              {getAvatarInitial(nickname)}
+            </span>
           </div>
           <span className="text-sm text-gray-600">마이페이지</span>
         </Link>

@@ -94,11 +94,8 @@ export default function UploadPage() {
     <div className="flex min-h-screen">
       <Sidebar />
       <main className="ml-[220px] flex-1 p-8">
-        <div className="flex items-center justify-between mb-8">
+        <div className="mb-8">
           <h1 className="text-2xl font-bold text-[#2D2D2D]">파일 업로드</h1>
-          <div className="w-8 h-8 bg-[#534AB7] rounded-full flex items-center justify-center">
-            <span className="text-white text-xs font-bold">U</span>
-          </div>
         </div>
 
         <div className="grid grid-cols-3 gap-6">

@@ -324,22 +324,15 @@ function AnalysisContent() {
       <Sidebar />
       <main className="ml-[220px] flex-1 p-6">
         {/* 헤더 */}
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h1 className="text-xl font-bold text-[#2D2D2D]">
-              {docTitle ? `AI 분석 상세: ${docTitle}` : 'AI 분석 상세'}
-            </h1>
-            {docUploadedAt && (
-              <span className="text-xs text-gray-400 bg-gray-100 px-2 py-1 rounded-full mt-1 inline-block">
-                {docUploadedAt}
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 bg-[#534AB7] rounded-full flex items-center justify-center">
-              <span className="text-white text-xs font-bold">U</span>
-            </div>
-          </div>
+        <div className="mb-6">
+          <h1 className="text-xl font-bold text-[#2D2D2D]">
+            {docTitle ? `AI 분석 상세: ${docTitle}` : 'AI 분석 상세'}
+          </h1>
+          {docUploadedAt && (
+            <span className="text-xs text-gray-400 bg-gray-100 px-2 py-1 rounded-full mt-1 inline-block">
+              {docUploadedAt}
+            </span>
+          )}
         </div>
 
         {/* 상태별 화면 안내 */}

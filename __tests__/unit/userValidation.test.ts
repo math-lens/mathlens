@@ -1,5 +1,5 @@
 // __tests__/unit/userValidation.test.ts
-import { validateNickname, validatePasswordChange } from '@/lib/userUtils';
+import { validateNickname, validatePasswordChange, getAvatarInitial } from '@/lib/userUtils';
 
 // ─────────────────────────── validateNickname ───────────────────────────
 
@@ -103,5 +103,49 @@ describe('validatePasswordChange', () => {
     const result = validatePasswordChange('oldPass123', 'newPass456', 'differentPass789');
     expect(result.valid).toBe(false);
     expect(result.error).toMatch(/일치/);
+  });
+});
+
+// ─────────────────────────── getAvatarInitial ───────────────────────────
+
+describe('getAvatarInitial - 첫 글자 추출 순수 함수', () => {
+  test('한글: 첫 글자를 정확히 반환', () => {
+    expect(getAvatarInitial('홍길동')).toBe('홍');
+    expect(getAvatarInitial('김철수')).toBe('김');
+    expect(getAvatarInitial('수학자')).toBe('수');
+  });
+
+  test('영문: 첫 글자를 대문자로 변환하여 반환', () => {
+    expect(getAvatarInitial('alice')).toBe('A');
+    expect(getAvatarInitial('Bob')).toBe('B');
+    expect(getAvatarInitial('mathLens')).toBe('M');
+  });
+
+  test('이모지: 서로게이트 페어가 깨지지 않고 온전한 첫 이모지 문자 반환', () => {
+    expect(getAvatarInitial('🚀로켓')).toBe('🚀');
+    expect(getAvatarInitial('🎉축하')).toBe('🎉');
+    expect(getAvatarInitial('✨Math')).toBe('✨');
+    expect(getAvatarInitial('😀smile')).toBe('😀');
+  });
+
+  test('앞뒤 공백: 공백을 trim한 후 첫 글자 반환', () => {
+    expect(getAvatarInitial('   홍길동   ')).toBe('홍');
+    expect(getAvatarInitial('  alice  ')).toBe('A');
+    expect(getAvatarInitial('   🚀로켓   ')).toBe('🚀');
+  });
+
+  test('빈 문자열 및 공백만 있는 경우: 중립 표시(?) 반환', () => {
+    expect(getAvatarInitial('')).toBe('?');
+    expect(getAvatarInitial('   ')).toBe('?');
+  });
+
+  test('null 또는 undefined인 경우: 중립 표시(?) 반환', () => {
+    expect(getAvatarInitial(null)).toBe('?');
+    expect(getAvatarInitial(undefined)).toBe('?');
+  });
+
+  test('커스텀 defaultChar 지정 시 빈 입력에 해당 문자 반환', () => {
+    expect(getAvatarInitial('', '')).toBe('');
+    expect(getAvatarInitial(null, '-')).toBe('-');
   });
 });

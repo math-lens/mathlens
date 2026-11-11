@@ -380,3 +380,38 @@
   - `npm run build`: 성공 (TypeScript 0 errors, 32개 라우트 정상 번들링)
   - `git grep`: 샘플 문자열 잔존 0건 확인
 - 유형: 화면/데이터 미연결
+
+---
+
+### E-22. 상단 고정 "U" 아바타 아이콘 잔존 및 사이드바 닉네임 미연동
+
+- 증상:
+  1. 메인(`app/page.tsx`), 통합 검색(`app/search/page.tsx`), 분석 상세(`app/analysis/page.tsx`), 업로드(`app/upload/page.tsx`) 화면 우측 상단에 고정된 "U" 원형 아이콘이 불필요하게 렌더링되어 헤더 레이아웃을 차지함.
+  2. `components/Sidebar.tsx` 하단 "마이페이지" 항목 옆 아바타에 로그인한 사용자의 실제 닉네임 대신 고정된 "U" 문자가 노출됨. 로딩 중이나 닉네임 변경 시 즉시 반영되지 않음.
+- 원인:
+  1. 각 페이지 헤더 템플릿 작성 시 프로필 자리표시자로 `<span ...>U</span>` 원형 div를 개별 복사하여 삽입해 두었음 (공용 컴포넌트가 아닌 개별 페이지 하드코딩).
+  2. 사이드바는 유저 프로필 API(`/api/users/me`)를 조회하지 않고 "U"를 고정 텍스트로 렌더링함.
+- 해결 내용:
+  1. 우측 상단 고정 "U" 아이콘 제거:
+     - `app/page.tsx`: 우측 상단 아바타 div 제거, 상단 인사 영역 `mb-8` 단일 블록으로 정리하여 정렬 유지.
+     - `app/search/page.tsx`: 우측 상단 아바타 div 제거, 제목 `mb-8` 유지.
+     - `app/analysis/page.tsx`: 우측 상단 아바타 div 제거, 제목 및 분석일시 뱃지 레이아웃 유지.
+     - `app/upload/page.tsx`: 파일 업로드 우측 상단 아바타 div 제거.
+     - `app/library/page.tsx`, `app/mypage/page.tsx`, `app/qa/page.tsx`는 기존에도 해당 아이콘이 없음을 확인.
+  2. 사이드바 닉네임 아바타 동적 연동:
+     - `lib/userUtils.ts`: `getAvatarInitial(nickname, defaultChar)` 순수 함수 구현.
+       - `Array.from`을 사용하여 한글, 영문, 이모지(서로게이트 페어) 모두 깨짐 없이 첫 글자 추출.
+       - 앞뒤 공백 trim 처리 및 영문 대문자 변환.
+       - 로딩 중이거나 닉네임 부재 시 `?` 중립 표시 (로딩 전 "U" 깜빡임 원천 차단).
+     - `components/Sidebar.tsx`:
+       - 마운트 시 `GET /api/users/me`를 호출하여 닉네임 초기화.
+       - `window.addEventListener('nicknameChanged')` 커스텀 이벤트를 등록하여 마이페이지에서 닉네임 수정 시 새로고침 없이 사이드바 아바타 즉시 업데이트.
+     - `app/mypage/page.tsx`:
+       - 닉네임 변경 성공 시 `window.dispatchEvent(new CustomEvent('nicknameChanged', { detail: { nickname } }))` 발행.
+       - 프로필 카드 아바타도 `getAvatarInitial(nickname)`으로 통일.
+  3. 테스트 추가:
+     - `__tests__/unit/userValidation.test.ts`: `getAvatarInitial` 단위 테스트 7건 추가 (한글, 영문 대문자 변환, 이모지 보존, 앞뒤 공백 trim, 빈 문자열/공백, null/undefined, 커스텀 fallback).
+- 결과:
+  - `npm test`: 22개 스위트, 261개 테스트 전체 PASS (기존 테스트 254개 + 신규 7개)
+  - `npm run build`: 성공 (TypeScript 0 errors, 32개 라우트 정상 번들링)
+- 유형: 화면/데이터 미연결
