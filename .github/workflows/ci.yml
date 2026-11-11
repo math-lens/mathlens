@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: typecheck and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      JWT_SECRET: ci-dummy-secret
+      CLAUDE_API_KEY: ci-dummy-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - name: Run tests
+        shell: bash
+        run: npm test 2>&1 | tee test-output.txt
+      - name: Test summary
+        if: always()
+        run: grep -E "^(Test Suites|Tests):" test-output.txt >> "$GITHUB_STEP_SUMMARY" || true
+
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      JWT_SECRET: ci-dummy-secret
+      CLAUDE_API_KEY: ci-dummy-key
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+
+  db-migrations:
+    name: db migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: mathlens
+          POSTGRES_PASSWORD: mathlens
+          POSTGRES_DB: mathlens
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mathlens"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://mathlens:mathlens@localhost:5432/mathlens
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply schema and migrations in order
+        shell: bash
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f schema.sql
+          for f in $(ls migrations/*.sql | sort); do
+            echo "apply $f"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Re-apply migrations (idempotency)
+        shell: bash
+        run: |
+          for f in $(ls migrations/*.sql | sort); do
+            echo "re-apply $f"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Check expected tables
+        shell: bash
+        run: |
+          for t in users documents math_concepts concept_relations bookmarks search_logs quizzes questions answers question_concepts; do
+            r=$(psql "$DATABASE_URL" -tAc "select to_regclass('public.$t')")
+            [ -n "$r" ] || { echo "missing table: $t"; exit 1; }
+          done
