@@ -1,0 +1,37 @@
+# 의존성 / 빌드 산출물 (이미지 내 재생성)
+node_modules
+.next
+.swc
+
+# 버전 관리
+.git
+.github
+
+# 환경변수 파일 (비밀값 유출 방지)
+.env
+.env.*
+
+# 문서
+docs
+
+# 테스트 산출물
+coverage
+__tests__
+*.log
+test-output.log
+jest.config.ts
+jest.setup.ts
+
+# 로컬 업로드 파일 (런타임 볼륨으로 마운트)
+uploads
+
+# Docker 파일 자체
+Dockerfile
+docker-compose*.yml
+
+# 기타 로컬 전용 파일
+.gitignore
+tsconfig.tsbuildinfo
+README.md
+AGENTS.md
+CLAUDE.md
