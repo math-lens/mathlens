@@ -1,9 +1,17 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import Sidebar from '@/components/Sidebar';
 import { useRouter } from 'next/navigation';
-import { getToken } from '@/lib/token';
+import Link from 'next/link';
+import { getToken, authFetch } from '@/lib/token';
+import { formatFileSize } from '@/lib/libraryUtils';
+import {
+  resolveUploadRecentViewState,
+  formatUploadDate,
+  getUploadStatusBadge,
+  RecentDocItem,
+} from '@/lib/uploadUtils';
 
 export default function UploadPage() {
   const [dragging, setDragging] = useState(false);
@@ -11,8 +19,59 @@ export default function UploadPage() {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [uploadWarning, setUploadWarning] = useState<string | null>(null);
+  const [recentDocs, setRecentDocs] = useState<RecentDocItem[]>([]);
+  const [recentLoading, setRecentLoading] = useState(true);
+  const [recentError, setRecentError] = useState<string | null>(null);
+
   const fileRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
+
+  const fetchRecentDocs = useCallback(async () => {
+    try {
+      const res = await authFetch('/api/documents?limit=2');
+      if (!res.ok) {
+        throw new Error('목록 조회 실패');
+      }
+      const data = await res.json();
+      setRecentDocs(Array.isArray(data.documents) ? data.documents : []);
+      setRecentError(null);
+    } catch {
+      setRecentError('최근 문서를 불러오지 못했습니다.');
+    } finally {
+      setRecentLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let ignore = false;
+    authFetch('/api/documents?limit=2')
+      .then((res) => {
+        if (!res.ok) throw new Error('목록 조회 실패');
+        return res.json();
+      })
+      .then((data) => {
+        if (!ignore) {
+          setRecentDocs(Array.isArray(data.documents) ? data.documents : []);
+          setRecentLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!ignore) {
+          setRecentError('최근 문서를 불러오지 못했습니다.');
+          setRecentLoading(false);
+        }
+      });
+
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  const handleRetryRecent = () => {
+    setRecentLoading(true);
+    setRecentError(null);
+    fetchRecentDocs();
+  };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -35,60 +94,62 @@ export default function UploadPage() {
   };
 
   const handleUpload = async () => {
-  if (!file) return;
-  setUploading(true);
-  setProgress(0);
+    if (!file) return;
+    setUploading(true);
+    setProgress(0);
 
-  try {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('title', file.name);
-    formData.append('domain', 'math');
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('title', file.name);
+      formData.append('domain', 'math');
 
-    const token = getToken();
+      const token = getToken();
 
-    const interval = setInterval(() => {
-      setProgress(prev => {
-        if (prev >= 90) { clearInterval(interval); return prev; }
-        return prev + 10;
+      const interval = setInterval(() => {
+        setProgress(prev => {
+          if (prev >= 90) { clearInterval(interval); return prev; }
+          return prev + 10;
+        });
+      }, 200);
+
+      const res = await fetch('/api/documents', {
+        method: 'POST',
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: formData,
       });
-    }, 200);
 
-    const res = await fetch('/api/documents', {      method: 'POST',
-      headers: {
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: formData,
-    });
+      clearInterval(interval);
+      setProgress(100);
 
-    clearInterval(interval);
-    setProgress(100);
-
-    if (res.ok) {
-      const data = await res.json();
-      if (data.warning) {
-        setUploadWarning(data.warning);
-        setTimeout(() => router.push('/library'), 2500);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.warning) {
+          setUploadWarning(data.warning);
+          setTimeout(() => router.push('/library'), 2500);
+        } else {
+          setTimeout(() => router.push('/library'), 800);
+        }
       } else {
-        setTimeout(() => router.push('/library'), 800);
+        const data = await res.json();
+        alert(data.message || '업로드 실패');
+        setUploading(false);
+        setProgress(0);
       }
-    } else {
-      const data = await res.json();
-      alert(data.message || '업로드 실패');
+    } catch {
+      alert('업로드 중 오류가 발생했습니다.');
       setUploading(false);
       setProgress(0);
     }
-  } catch {
-    alert('업로드 중 오류가 발생했습니다.');
-    setUploading(false);
-    setProgress(0);
-  }
-};
+  };
 
-  const RECENT_UPLOADS = [
-    { name: '프로젝트_기획서.pdf', size: '2.4MB', date: '2025.03', status: 'done' },
-    { name: '디자인_모음.jpg', size: '18.7MB', date: '2025.03', status: 'done' },
-  ];
+  const recentViewState = resolveUploadRecentViewState({
+    loading: recentLoading,
+    error: recentError,
+    docs: recentDocs,
+  });
 
   return (
     <div className="flex min-h-screen">
@@ -104,7 +165,7 @@ export default function UploadPage() {
             <div className="bg-white rounded-2xl p-6 border border-gray-100 mb-4">
               <h2 className="font-semibold text-[#2D2D2D] mb-4">새 파일 업로드</h2>
               <p className="text-sm text-gray-400 mb-4">
-                이미지, 문서, PDF, 동영상 등 다양한 파일을 업로드하세요.
+                PDF, TXT, MD 파일을 업로드하세요.
               </p>
 
               {/* 드래그 앤 드롭 영역 */}
@@ -186,29 +247,72 @@ export default function UploadPage() {
             <div className="bg-white rounded-2xl p-6 border border-gray-100">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-semibold text-[#2D2D2D]">최근 업로드</h2>
-                <button className="text-xs text-[#534AB7] hover:underline">모두 보기 →</button>
+                <Link href="/library" className="text-xs text-[#534AB7] hover:underline">
+                  모두 보기 →
+                </Link>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                {RECENT_UPLOADS.map((item, i) => (
-                  <div
-                    key={i}
-                    className="border border-gray-100 rounded-xl p-3"
+
+              {recentViewState === 'loading' && (
+                <div className="py-8 text-center text-sm text-gray-400">
+                  <p className="animate-pulse">최근 업로드 문서를 불러오는 중...</p>
+                </div>
+              )}
+
+              {recentViewState === 'error' && (
+                <div className="py-6 text-center text-sm text-gray-400">
+                  <p className="text-red-500 mb-2">{recentError || '최근 문서를 불러오지 못했습니다.'}</p>
+                  <button
+                    onClick={handleRetryRecent}
+                    className="text-xs text-[#534AB7] hover:underline"
                   >
-                    <div className="flex items-center gap-2 mb-2">
-                      <span className="text-lg">📄</span>
-                      <p className="text-sm font-medium text-[#2D2D2D] truncate">{item.name}</p>
-                    </div>
-                    <p className="text-xs text-gray-400">{item.size} · {item.date}</p>
-                    <div className="w-full bg-green-100 rounded-full h-1.5 mt-2">
-                      <div className="bg-green-500 h-1.5 rounded-full w-full" />
-                    </div>
-                  </div>
-                ))}
-              </div>
+                    다시 시도
+                  </button>
+                </div>
+              )}
+
+              {recentViewState === 'empty' && (
+                <div className="py-8 text-center text-sm text-gray-400">
+                  <p>아직 업로드한 문서가 없습니다</p>
+                </div>
+              )}
+
+              {recentViewState === 'success' && (
+                <div className="grid grid-cols-2 gap-3">
+                  {recentDocs.slice(0, 2).map((item) => {
+                    const badge = getUploadStatusBadge(item.status);
+                    return (
+                      <div
+                        key={item.id}
+                        className="border border-gray-100 rounded-xl p-3 flex flex-col justify-between"
+                      >
+                        <div>
+                          <div className="flex items-center gap-2 mb-1.5">
+                            <span className="text-lg flex-shrink-0">📄</span>
+                            <p className="text-sm font-medium text-[#2D2D2D] truncate" title={item.title}>
+                              {item.title}
+                            </p>
+                          </div>
+                          <p className="text-xs text-gray-400">
+                            {formatFileSize(item.file_size)} · {formatUploadDate(item.uploaded_at)}
+                          </p>
+                        </div>
+                        <div className="mt-2">
+                          <span
+                            className="inline-block text-[11px] font-medium px-2 py-0.5 rounded-full"
+                            style={{ color: badge.color, backgroundColor: badge.bg }}
+                          >
+                            {badge.label}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* 가이드라인 + 저장 공간 */}
+          {/* 가이드라인 */}
           <div className="flex flex-col gap-4">
             <div className="bg-white rounded-2xl p-5 border border-gray-100">
               <h2 className="font-semibold text-[#2D2D2D] mb-4">업로드 가이드</h2>
@@ -226,33 +330,6 @@ export default function UploadPage() {
                       <p className="text-sm font-medium text-[#2D2D2D]">{item.title}</p>
                       <p className="text-xs text-gray-400 mt-0.5">{item.desc}</p>
                     </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* 저장 공간 */}
-            <div className="bg-white rounded-2xl p-5 border border-gray-100">
-              <h2 className="font-semibold text-[#2D2D2D] mb-4">저장 공간</h2>
-              <div className="w-full bg-gray-100 rounded-full h-2 mb-3">
-                <div className="bg-[#534AB7] h-2 rounded-full" style={{ width: '32%' }} />
-              </div>
-              <p className="text-xs text-gray-400">15.8GB 사용 중 / 50GB 총</p>
-              <div className="flex flex-col gap-2 mt-3">
-                {[
-                  { type: '이미지', size: '8.2 GB', color: '#534AB7' },
-                  { type: '동영상', size: '5.1 GB', color: '#0F6E56' },
-                  { type: '문서',   size: '2.5 GB', color: '#BA7517' },
-                ].map(item => (
-                  <div key={item.type} className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <div
-                        className="w-2 h-2 rounded-full"
-                        style={{ backgroundColor: item.color }}
-                      />
-                      <span className="text-gray-500">{item.type}</span>
-                    </div>
-                    <span className="text-gray-400">{item.size}</span>
                   </div>
                 ))}
               </div>

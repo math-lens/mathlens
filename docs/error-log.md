@@ -467,3 +467,34 @@
   - `npm run lint`: 0 errors, 8 warnings (pre-existing, unrelated) ✅
   - `npm run build`: success ✅
 - **Resolution**: UI/DB/API
+
+---
+
+### E-25. 업로드 화면 샘플 데이터 노출
+
+- **발생 시점**: 업로드 화면(`app/upload/page.tsx`) 검토 및 기능 동결 전 정적 데이터 정리
+- **현상**:
+  1. 하드코딩된 "저장 공간" 카드(15.8GB / 50GB, 이미지·동영상·문서 통계)가 실제 스토리지 상태와 무관하게 고정 노출됨.
+  2. "최근 업로드" 섹션에 하드코딩 샘플 문서(`프로젝트_기획서.pdf`, `디자인_모음.jpg`)와 분석 상태와 무관하게 100%로 고정된 녹색 진행 막대가 노출됨.
+  3. 안내 문구에 실제 지원하지 않는 동영상·이미지 항목("이미지, 문서, PDF, 동영상 등 다양한 파일을 업로드하세요")이 기재됨.
+  4. "모두 보기" 버튼이 실제 라우팅 링크와 연결되지 않음.
+- **원인**: 초기 프로토타입 목업 컴포넌트의 정적 데이터와 더미 UI가 실제 `/api/documents` API 및 지원 파일 형식 제약(PDF, TXT, MD)과 연동되지 않고 남아있었음.
+- **수정 내용**:
+  1. **저장 공간 카드 삭제**: 15.8GB/50GB 및 세부 항목을 포함한 "저장 공간" 카드 전체 삭제, 미사용 상수 및 import 정리.
+  2. **최근 업로드 실제 API 연동**:
+     - `GET /api/documents?limit=2`를 호출하여 실제 최근 문서 2개의 제목, `formatFileSize(file_size)`, 업로드 일시를 표시.
+     - 로딩(`loading`), 빈 상태(`empty`: "아직 업로드한 문서가 없습니다"), 오류 상태(`error`: "최근 문서를 불러오지 못했습니다" 및 "다시 시도" 버튼)를 `resolveUploadRecentViewState` 순수 함수로 명확히 분기.
+     - "모두 보기"를 `/library` 페이지 링크(`<Link href="/library">`)로 연결.
+     - 무의미한 100% 진행 막대를 문서의 `status` 기반 배지(`분석 완료`, `분석 중`, `실패`, `대기 중`)로 대체(`getUploadStatusBadge`).
+  3. **안내 문구 수정**: "이미지, 문서, PDF, 동영상 등 다양한 파일을 업로드하세요"를 "PDF, TXT, MD 파일을 업로드하세요"로 수정.
+  4. **업로드 가이드 유지**: 우측 3단계 "업로드 가이드" 카드는 기존대로 유지.
+  5. **ESLint 경고 패턴 방지**: `useEffect` 내부에서 동기 `setState`를 호출하지 않고 비동기 콜백(`authFetch().then(...)`)에서 상태를 갱신하도록 구성하여 `react-hooks/set-state-in-effect` 경고 증가(기존 8개 유지, 0 errors)를 방지.
+  6. **유틸리티 분리 및 단위 테스트 추가**:
+     - `lib/uploadUtils.ts`: `resolveUploadRecentViewState`, `formatUploadDate`, `getUploadStatusBadge` 순수 함수 구현.
+     - `__tests__/unit/uploadLogic.test.ts`: 뷰 상태 판별(4건), 날짜 포맷(3건), 상태별 배지 매핑(4건) 총 11개 단위 테스트 추가.
+- **결과**:
+  - `npm test`: 25개 스위트, 286개 테스트 전체 PASS (기존 275개 + 신규 11개) ✅
+  - `tsc --noEmit`: 0 errors ✅
+  - `npm run lint`: 0 errors, 8 warnings (기존 경고 수 8개 동일 유지) ✅
+  - `npm run build`: 32개 정적/동적 라우트 번들링 완료 (성공) ✅
+- **유형**: 화면/데이터 미연결 (UI·UX)
