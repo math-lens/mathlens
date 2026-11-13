@@ -27,3 +27,17 @@ export function filterLibraryDocs<T extends { title: string }>(
   if (!trimmed) return docs;
   return docs.filter(doc => doc.title.toLowerCase().includes(trimmed));
 }
+
+/**
+ * Formats a file size in bytes to a human-readable string.
+ * - null / undefined / <= 0  => "-"
+ * - < 1024                   => "512 B"
+ * - < 1024 * 1024            => "12.3 KB"  (1 decimal place)
+ * - >= 1024 * 1024           => "1.2 MB"   (1 decimal place)
+ */
+export function formatFileSize(bytes: number | null | undefined): string {
+  if (bytes == null || bytes <= 0) return '-';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

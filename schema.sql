@@ -17,6 +17,7 @@ CREATE TABLE documents (
   domain      TEXT NOT NULL DEFAULT 'math',
   status      TEXT NOT NULL DEFAULT 'pending'
               CHECK (status IN ('pending','analyzing','done','failed')),
+  file_size   INTEGER,
   uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

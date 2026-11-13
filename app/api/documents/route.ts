@@ -145,10 +145,10 @@ export async function POST(req: NextRequest) {
 
     // DB 저장
     const result = await pool.query(
-      `INSERT INTO documents (user_id, title, file_path, file_type, domain, status)
-       VALUES ($1, $2, $3, $4, 'math', 'pending')
-       RETURNING id, title, file_type, status, uploaded_at`,
-      [user.userId, title || file.name, filePath, fileType]
+      `INSERT INTO documents (user_id, title, file_path, file_type, domain, status, file_size)
+       VALUES ($1, $2, $3, $4, 'math', 'pending', $5)
+       RETURNING id, title, file_type, status, uploaded_at, file_size`,
+      [user.userId, title || file.name, filePath, fileType, file.size]
     );
 
     const document = result.rows[0];

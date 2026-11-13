@@ -442,3 +442,28 @@
   - `npm test`: 22개 스위트, 261개 테스트 전체 PASS
   - `npm run build`: 성공 (TypeScript 0 errors, 32개 라우트 정상 번들링 완료)
 - 유형: 린트/정적분석
+
+---
+
+### E-24. Library page file size column always showing "-"
+
+- **Occurrence**: `/library` page — the "용량 (file size)" column displayed "-" for every document.
+- **Root cause** (3 independent gaps, all required):
+  1. **Missing DB column**: `schema.sql` and all existing migrations (`001`–`003`) had no `file_size` column in the `documents` table. The column was simply never created.
+  2. **Upload route not saving size**: `app/api/documents/route.ts` POST handler read `file.size` only for the 20 MB guard check; the `INSERT INTO documents` statement did not include `file_size` in its column list or bind parameters, so the value was never persisted.
+  3. **Hard-coded "-" in the UI**: `app/library/page.tsx` mapped every document to `size: '-'` unconditionally, regardless of what the API returned.
+- **Fix**:
+  1. Added `migrations/004_document_file_size.sql` with `ALTER TABLE documents ADD COLUMN IF NOT EXISTS file_size INTEGER;` (idempotent).
+  2. Added `file_size INTEGER` to `schema.sql` documents table definition (between `status` and `uploaded_at`).
+  3. Updated `INSERT INTO documents` in the POST handler to include `file_size` as `$5`, passing `file.size`.
+  4. Added `formatFileSize(bytes)` to `lib/libraryUtils.ts` — returns `"-"` for null/undefined/≤0, `"N B"` below 1 KB, `"N.d KB"` below 1 MB, `"N.d MB"` otherwise.
+  5. Updated `app/library/page.tsx` to import `formatFileSize` and pass `d.file_size` from the API response instead of `'-'`.
+- **Tests added**:
+  - `__tests__/unit/formatFileSize.test.ts`: 13 boundary-value cases (null, undefined, 0, −1, 1, 512, 1023, 1024, 1048575, 1048576, KB/MB formatting).
+  - `__tests__/integration/documentFileSize.test.ts`: 2 integration tests verifying that `file.size` is stored to DB on POST and returned in the GET list response.
+- **Result**:
+  - `npm test`: 275/275 passed (24 suites) ✅
+  - `tsc --noEmit`: 0 errors ✅
+  - `npm run lint`: 0 errors, 8 warnings (pre-existing, unrelated) ✅
+  - `npm run build`: success ✅
+- **Resolution**: UI/DB/API

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Sidebar from '@/components/Sidebar';
 import Link from 'next/link';
 import { authFetch } from '@/lib/token';
-import { resolveLibraryViewState, filterLibraryDocs } from '@/lib/libraryUtils';
+import { resolveLibraryViewState, filterLibraryDocs, formatFileSize } from '@/lib/libraryUtils';
 
 const STATUS_LABEL: { [key: string]: { label: string; color: string; bg: string } } = {
   done:      { label: '분석 완료', color: '#0F6E56', bg: '#E1F5EE' },
@@ -40,12 +40,12 @@ export default function LibraryPage() {
       const data = await res.json();
       if (data.documents && Array.isArray(data.documents)) {
         setDocs(
-          data.documents.map((d: { id: number | string; title: string; status: string; uploaded_at?: string }) => ({
+          data.documents.map((d: { id: number | string; title: string; status: string; uploaded_at?: string; file_size?: number | null }) => ({
             id: String(d.id),
             title: d.title,
             status: d.status,
             date: d.uploaded_at ? new Date(d.uploaded_at).toLocaleDateString('ko-KR') : '-',
-            size: '-',
+            size: formatFileSize(d.file_size),
             nodes: 0,
           }))
         );
