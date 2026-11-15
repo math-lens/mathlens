@@ -498,3 +498,45 @@
   - `npm run lint`: 0 errors, 8 warnings (기존 경고 수 8개 동일 유지) ✅
   - `npm run build`: 32개 정적/동적 라우트 번들링 완료 (성공) ✅
 - **유형**: 화면/데이터 미연결 (UI·UX)
+
+---
+
+### E-26. Playwright E2E 테스트 환경 구축 및 셀렉터/비동기 대기 이슈
+
+- **발생 시점**: 최소 E2E 테스트 환경 구성 및 4대 핵심 시나리오 작성/실행 중
+- **현상**:
+  1. **Playwright Chromium 설치 실패**: `npx playwright install chromium` 도중 `ENOSPC: no space left on device` 및 `__dirlock` 파일 잠금 오류로 설치 중단.
+  2. **테스트 전용 DB 연결 실패**: `node e2e/setup-db.js` 실행 시 `AggregateError [ECONNREFUSED] ::1:5432, 127.0.0.1:5432` 발생.
+  3. **ESLint flat config의 require 검출**: `e2e/setup-db.js`에서 CommonJS `require()` 사용으로 `@typescript-eslint/no-require-imports` 린트 오류 발생.
+  4. **D3 SVG 지식 그래프 노드 셀렉터 다중 매칭(Strict mode violation)**: 시나리오 2 & 3에서 `locator('svg g').filter({ has: locator('title', { hasText: '미적분학 기본정리' }) })`가 줌 컨테이너 `<g>`, 전체 노드 그룹 `<g>`, 개별 노드 `<g>` 총 3개 요소에 매칭되어 Playwright strict mode 위반으로 실패. 또한 D3 `formatNodeName`에 의해 노드 텍스트가 복수의 `<tspan>`(`미적분학`, `기본정리`)으로 쪼개지고 `pointer-events: none`이 설정되어 있어 단순 텍스트 클릭 불가.
+  5. **Q&A 게시판 질문 작성 버튼 텍스트 불일치**: 시나리오 4에서 `button:has-text("질문하기")` 탐색 시 실제 DOM 버튼 텍스트가 `✏️ 질문 작성하기`여서 버튼을 찾지 못하고 타임아웃 발생.
+- **원인**:
+  1. 호스트 C 드라이브 잔여 공간 부족(약 150MB)으로 인한 브라우저 바이너리 압축 해제 실패 및 임시 락 잔존.
+  2. Docker 백그라운드 프로세스 비활성화 상태로 5432 포트 Postgres 컨테이너가 중단되어 있었음.
+  3. 프로젝트 기본 ESLint TypeScript 규칙이 스크립트 파일의 require를 기본 차단.
+  4. D3 지식 그래프의 계층적 SVG `<g>` 구조에서 하위 `<title>`을 기준으로 상위 요소를 탐색할 때 모든 조상 `<g>`가 조건에 걸리는 문제.
+  5. 컴포넌트 실제 라벨 텍스트와 테스트 코드 셀렉터 간 부분 문자열 불일치(`질문 작성하기` vs `질문하기`).
+- **수정 내용**:
+  1. **디스크 정리 및 Chromium 설치**: 임시 파일 및 npm 캐시 정리를 통해 여유 공간 3GB 확보 후 잔여 락 폴더 제거, Chromium 바이너리 클린 설치 완료.
+  2. **테스트 전용 DB 격리 환경 구성**:
+     - Docker Desktop 및 Postgres 컨테이너 정상 구동 확인.
+     - `e2e/setup-db.js` 스크립트를 구현하여 운영 DB(`mathlens`)에 영향을 주지 않는 격리된 `mathlens_e2e` 데이터베이스를 자동 생성하고, `schema.sql` 및 `migrations/*.sql`(001~004)을 순차 적용.
+  3. **ESLint 규칙 예외 처리**: `e2e/setup-db.js` 최상단에 `/* eslint-disable @typescript-eslint/no-require-imports */`를 추가하여 린트 오류 해소.
+  4. **Jest 격리**: `jest.config.ts`의 `testPathIgnorePatterns`에 `<rootDir>/e2e/`를 추가하여 Jest가 E2E 테스트를 수집하지 않도록 분리.
+  5. **정확한 SVG 노드 셀렉터 적용**:
+     - 개별 노드 고유의 `<title>` 요소를 타겟팅한 후 부모 `<g>`의 `<circle>`을 선택하는 경로(`page.locator('svg title', { hasText: '미적분학 기본정리' }).locator('..').locator('circle')`)로 특정하고 `{ force: true }` 클릭 적용.
+     - 텍스트 검증 시 분할된 `<tspan>`을 안전하게 검증하도록 단어 단위(`기본정리`, `도함수`, `정적분`) 및 `<title>` 개수 확인으로 개선.
+  6. **Q&A 셀렉터 일치 및 자동 대기 보장**:
+     - 버튼 셀렉터를 `page.locator('button', { hasText: '질문 작성하기' })`로 일치시키고, 헤더 `h1:has-text("개념 Q&A 게시판")` 노출을 확인한 후 상호작용하도록 변경.
+     - 인위적인 `waitForTimeout` 없이 Playwright locator auto-wait만으로 안정적인 비동기 대기 구현.
+- **결과**:
+  - `npx playwright test`: 4개 시나리오 전체 PASS (1 worker, 38.5s) ✅
+    - 시나리오 1 (인증/오류): 통과 (1.0s)
+    - 시나리오 2 (라이브러리/용량/그래프 렌더링): 통과 (1.3s)
+    - 시나리오 3 (퀴즈 2개 이상 정답/정복 배지): 통과 (1.8s)
+    - 시나리오 4 (닉네임 아바타/질문작성/답변/채택): 통과 (2.6s)
+  - `npm test`: 25개 스위트, 286개 단위/통합 테스트 전체 PASS ✅
+  - `npx tsc --noEmit`: 0 errors ✅
+  - `npm run lint`: 0 errors, 8 warnings (기존 경고 수 동일 유지) ✅
+  - `npm run build`: 성공 ✅
+- **유형**: E2E 테스트 환경 구축 / 셀렉터 정밀화
