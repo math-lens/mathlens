@@ -9,6 +9,7 @@ import { authFetch } from '@/lib/token';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { selectDefaultDoneDocument, hasInProgressDocuments, DocumentSummaryItem } from '@/lib/documentUtils';
 import { computeKeywords, GraphNode, GraphEdge } from '@/lib/graph';
+import { formatConceptList } from '@/lib/analysisUtils';
 
 interface AnalysisNode extends GraphNode {
   id: string;
@@ -558,6 +559,30 @@ function AnalysisContent() {
                   </div>
                 </div>
               </div>
+            </div>
+
+            {/* 개념 목록 (분석 결과 섹션) */}
+            <div className="bg-white rounded-2xl p-6 border border-gray-100 mt-4">
+              <h2 className="font-semibold text-[#2D2D2D] mb-4">
+                📚 개념 목록
+                <span className="ml-2 text-sm font-normal text-gray-400">
+                  ({formatConceptList(graphNodes).length}개)
+                </span>
+              </h2>
+              {graphNodes.length === 0 ? (
+                <p className="text-sm text-gray-400">추출된 개념이 없습니다.</p>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {formatConceptList(graphNodes).map((concept) => (
+                    <div key={concept.id} className="border-l-4 border-[#534AB7] pl-4 py-1">
+                      <p className="text-sm font-semibold text-[#2D2D2D]">{concept.name}</p>
+                      <p className="text-xs text-gray-500 mt-0.5">
+                        {concept.description || '설명이 없습니다.'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* 주요 문장 요약 (documents.summary) */}
