@@ -30,6 +30,14 @@ export async function POST(req: NextRequest) {
 
     const user = result.rows[0];
 
+    // 비밀번호가 설정되지 않은 계정(소셜 로그인 전용)에 대해 안전하게 실패 처리
+    if (!user.password_hash) {
+      return NextResponse.json(
+        { message: '이메일 또는 비밀번호가 올바르지 않습니다.' },
+        { status: 401 }
+      );
+    }
+
     // 비밀번호 확인
     const isValid = await bcrypt.compare(password, user.password_hash);
 

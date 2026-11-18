@@ -3,8 +3,9 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE users (
   id            SERIAL PRIMARY KEY,
   email         TEXT NOT NULL UNIQUE,
-  password_hash TEXT NOT NULL,
+  password_hash TEXT,
   nickname      TEXT NOT NULL,
+  google_id     TEXT UNIQUE,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

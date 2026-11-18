@@ -540,3 +540,25 @@
   - `npm run lint`: 0 errors, 8 warnings (기존 경고 수 동일 유지) ✅
   - `npm run build`: 성공 ✅
 - **유형**: E2E 테스트 환경 구축 / 셀렉터 정밀화
+
+---
+
+### E-27. Google OAuth 연동 및 password_hash NULL 계정 로그인 방어
+
+- **발생 시점**: Google OAuth 2.0 소셜 로그인 기능 추가 및 통합 테스트 작성 중
+- **현상**:
+  1. Google 소셜 로그인으로 가입한 계정은 `password_hash`가 `NULL`로 저장되는데, 이 계정으로 기존 이메일/비밀번호 로그인(`POST /api/auth/login`)을 시도할 경우 `bcrypt.compare(password, null)`에서 런타임 예외가 발생하여 `500 Internal Server Error`가 반환되는 취약점 확인.
+  2. 통합 테스트 Mock 구현 중 `INSERT INTO users (email, password_hash, nickname, google_id) VALUES ($1, NULL, $2, $3)` 쿼리의 `$3` 인덱스 파라미터를 `$4`로 잘못 참조하여 `google_id`가 `null`로 할당되는 목킹 오차 발생.
+- **원인**:
+  1. 기존 로그인 로직에서 비밀번호 컬럼의 NULL 가능성을 고려하지 않고 `bcrypt.compare`를 무조건 호출함.
+  2. SQL 쿼리에 `NULL` 리터럴이 직접 인라인되어 있어 바인딩 파라미터 인덱스가 3개(`$1`, `$2`, `$3`)였으나 목 함수에서 4번째 파라미터로 구조분해 할당함.
+- **수정 내용**:
+  1. `app/api/auth/login/route.ts`에 `if (!user.password_hash)` 방어 분기를 추가하여, 비밀번호가 없는 소셜 계정의 로그인 시도에 대해 서버 에러(500) 대신 안전하게 `401 Unauthorized`(`이메일 또는 비밀번호가 올바르지 않습니다.`)를 반환하도록 수정.
+  2. `__tests__/integration/googleAuth.test.ts` 목 쿼리 파라미터 매핑을 `$1`=email, `$2`=nickname, `$3`=googleId로 동기화.
+- **결과**:
+  - `npm test`: 28개 스위트, 314개 테스트 전체 PASS ✅
+  - `npx tsc --noEmit`: 0 errors ✅
+  - `npm run lint`: 0 errors, 8 warnings (기존 경고 수 동일 유지) ✅
+  - `npm run build`: 전체 정적/동적 라우트 번들링 성공 ✅
+  - Playwright E2E 4개 전체 PASS (회귀 없음) ✅
+- **유형**: 인증 보안 및 런타임 방어 로직 강화
