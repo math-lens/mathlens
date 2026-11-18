@@ -19,6 +19,41 @@ export interface ParsedOAuthTokens {
 }
 
 /**
+ * 배포 환경(리버스 프록시 등)에서 올바른 애플리케이션 origin을 추출하는 함수.
+ * GOOGLE_REDIRECT_URI 환경변수의 origin(new URL(redirectUri).origin)을 우선 사용하며,
+ * 환경변수가 없거나 URL 형식이 아니면 요청 URL(fallbackUrl)의 origin으로 폴백한다.
+ * 절대 예외를 던지지 않는다.
+ */
+export function getAppOrigin(
+  redirectUri?: string | null,
+  fallbackUrl?: string | null
+): string {
+  if (redirectUri && typeof redirectUri === 'string') {
+    try {
+      const parsed = new URL(redirectUri);
+      if (parsed.origin && parsed.origin !== 'null') {
+        return parsed.origin;
+      }
+    } catch {
+      // 잘못된 URL 형식이면 폴백으로 진행
+    }
+  }
+
+  if (fallbackUrl && typeof fallbackUrl === 'string') {
+    try {
+      const parsed = new URL(fallbackUrl);
+      if (parsed.origin && parsed.origin !== 'null') {
+        return parsed.origin;
+      }
+    } catch {
+      // fallbackUrl도 유효하지 않은 경우 안전한 기본값 반환
+    }
+  }
+
+  return 'http://localhost:3000';
+}
+
+/**
  * CSRF 방지를 위한 안전한 랜덤 state 문자열 생성
  */
 export function generateOAuthState(): string {

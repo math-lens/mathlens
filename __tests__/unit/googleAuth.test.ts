@@ -3,9 +3,48 @@ import {
   buildGoogleAuthUrl,
   parseGoogleUser,
   parseOAuthHash,
+  getAppOrigin,
 } from '@/lib/googleAuth';
 
 describe('googleAuth 유틸리티 단위 테스트', () => {
+  describe('getAppOrigin', () => {
+    it('GOOGLE_REDIRECT_URI가 주어지면 해당 URL의 origin을 반환해야 한다', () => {
+      const origin = getAppOrigin(
+        'https://mathlens-tvs5.onrender.com/api/auth/google/callback',
+        'http://localhost:10000/api/auth/google/callback'
+      );
+      expect(origin).toBe('https://mathlens-tvs5.onrender.com');
+    });
+
+    it('GOOGLE_REDIRECT_URI가 없을 때 request URL의 origin으로 폴백해야 한다', () => {
+      const origin = getAppOrigin(undefined, 'http://localhost:10000/api/auth/google/callback');
+      expect(origin).toBe('http://localhost:10000');
+    });
+
+    it('GOOGLE_REDIRECT_URI가 null이거나 빈 문자열일 때 request URL의 origin으로 폴백해야 한다', () => {
+      expect(getAppOrigin(null, 'http://localhost:10000/api/auth/google/callback')).toBe(
+        'http://localhost:10000'
+      );
+      expect(getAppOrigin('', 'https://custom-domain.com/path')).toBe('https://custom-domain.com');
+    });
+
+    it('GOOGLE_REDIRECT_URI가 잘못된 URL 형식이어도 에러를 던지지 않고 request URL의 origin으로 폴백해야 한다', () => {
+      expect(() =>
+        getAppOrigin('invalid-url-string', 'http://localhost:10000/api/auth/google/callback')
+      ).not.toThrow();
+
+      const origin = getAppOrigin(
+        'invalid-url-string',
+        'http://localhost:10000/api/auth/google/callback'
+      );
+      expect(origin).toBe('http://localhost:10000');
+    });
+
+    it('환경변수와 request URL 모두 유효하지 않은 경우 기본 로컬 origin을 반환해야 한다', () => {
+      expect(getAppOrigin(undefined, undefined)).toBe('http://localhost:3000');
+      expect(getAppOrigin('invalid', 'also-invalid')).toBe('http://localhost:3000');
+    });
+  });
   describe('generateOAuthState', () => {
     it('64자의 16진수 랜덤 문자열을 생성해야 한다', () => {
       const state1 = generateOAuthState();

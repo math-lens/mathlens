@@ -562,3 +562,29 @@
   - `npm run build`: 전체 정적/동적 라우트 번들링 성공 ✅
   - Playwright E2E 4개 전체 PASS (회귀 없음) ✅
 - **유형**: 인증 보안 및 런타임 방어 로직 강화
+
+---
+
+### E-28. 배포 환경(Render) Google OAuth 콜백 리디렉션 origin 오류 (`localhost:10000` 노출)
+
+- **발생 시점**: 배포 환경(Render)에서 Google 로그인 완료 후 브라우저가 콜백 브릿지 페이지로 리디렉션될 때
+- **현상**:
+  - Google 인증 후 `https://localhost:10000/auth/callback#access_token=...` 등 Render 내부 컨테이너 포트/호스트 주소로 302 리디렉션되어 브라우저 연결 실패 발생.
+- **원인**:
+  - Next.js 서버가 프록시(Render reverse proxy) 뒤에서 동작할 때 `request.url`이 외부 도메인(`https://mathlens-tvs5.onrender.com`)이 아닌 내부 바인딩 컨테이너 주소(`http://localhost:10000`)로 평가됨.
+  - 이로 인해 `createRedirect()` 및 에러 리디렉션 URL 구성 시 `new URL(path, req.url)`에 의해 내부 주소가 `Location` 헤더에 그대로 설정됨.
+- **수정 내용**:
+  1. `lib/googleAuth.ts`에 `getAppOrigin(redirectUri?: string | null, fallbackUrl?: string | null): string` 순수 함수를 추가하여 `GOOGLE_REDIRECT_URI` 환경변수에서 `.origin`을 최우선 추출하도록 처리.
+  2. 환경변수가 없거나 잘못된 URL 형식일 경우 `fallbackUrl`의 origin으로 안전하게 폴백하도록 방어(절대 예외를 던지지 않음).
+  3. `app/api/auth/google/route.ts` 및 `app/api/auth/google/callback/route.ts`의 모든 리디렉션(정상 브릿지 이동, `/login?error=...` 등)의 기준 베이스 URL을 `getAppOrigin` 반환값으로 교체.
+  4. 토큰 전달은 지속해서 URL Fragment(`#`)에만 담아 캐시/서버 로그 누출을 방지하고 Query String 전달은 엄격히 배제.
+  5. `__tests__/unit/googleAuth.test.ts`에 `getAppOrigin` 테스트 5종 추가 (Render URL 파싱, 누락 시 폴백, 잘못된 포맷 방어 등).
+  6. `__tests__/integration/googleAuth.test.ts`에 요청 URL이 `http://localhost:10000/...`이어도 `Location` 헤더가 `https://mathlens-tvs5.onrender.com/auth/callback#`으로 시작하는지 검증하는 통합 테스트 추가.
+- **결과**:
+  - `npm test`: 28개 스위트, 320개 테스트 전체 PASS (6개 테스트 추가) ✅
+  - `npx tsc --noEmit`: 0 errors ✅
+  - `npm run lint`: 0 errors, 8 warnings (기존 경고 수 동일 유지) ✅
+  - `npm run build`: 전체 정적/동적 라우트 번들링 성공 (26 routes) ✅
+  - Playwright E2E: 4개 시나리오 전체 PASS (54.8s) ✅
+- **유형**: 배포 환경 프록시 설정 / URL Origin 해석 오류
+

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import jwt from 'jsonwebtoken';
-import { parseGoogleUser } from '@/lib/googleAuth';
+import { parseGoogleUser, getAppOrigin } from '@/lib/googleAuth';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,8 +13,11 @@ export async function GET(req: NextRequest) {
 
   const cookieState = req.cookies.get('oauth_state')?.value;
 
+  const redirectUri = process.env.GOOGLE_REDIRECT_URI || process.env.GOOGLE_REDIRECT_URL;
+  const appOrigin = getAppOrigin(redirectUri, req.url);
+
   const createRedirect = (path: string) => {
-    const res = NextResponse.redirect(new URL(path, req.url), 302);
+    const res = NextResponse.redirect(new URL(path, appOrigin), 302);
     res.headers.set('Cache-Control', 'no-store');
     // 사용된 OAuth state 쿠키 즉시 삭제
     res.cookies.set('oauth_state', '', {
@@ -34,7 +37,6 @@ export async function GET(req: NextRequest) {
 
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-  const redirectUri = process.env.GOOGLE_REDIRECT_URI || process.env.GOOGLE_REDIRECT_URL;
 
   if (!clientId || !clientSecret || !redirectUri) {
     console.error('Google OAuth 필수 환경변수가 누락되었습니다.');

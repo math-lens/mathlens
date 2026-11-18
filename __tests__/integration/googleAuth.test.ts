@@ -107,12 +107,15 @@ describe('Google OAuth 통합 테스트', () => {
 
     it('필수 환경변수가 누락되면 /login?error=google_not_configured 로 안전하게 리디렉션해야 한다', async () => {
       delete process.env.GOOGLE_CLIENT_ID;
-      const req = new NextRequest('http://localhost:3000/api/auth/google');
+      process.env.GOOGLE_REDIRECT_URI = 'https://mathlens-tvs5.onrender.com/api/auth/google/callback';
+      const req = new NextRequest('http://localhost:10000/api/auth/google');
       const res = await googleAuthRoute(req);
 
       expect(res.status).toBe(302);
       const location = res.headers.get('location') || '';
-      expect(location).toContain('/login?error=google_not_configured');
+      expect(
+        location.startsWith('https://mathlens-tvs5.onrender.com/login?error=google_not_configured')
+      ).toBe(true);
     });
   });
 
@@ -180,6 +183,44 @@ describe('Google OAuth 통합 테스트', () => {
       const res = await googleCallbackRoute(req);
       expect(res.status).toBe(302);
       expect(res.headers.get('location')).toContain('/login?error=google');
+    });
+
+    it('request URL이 내부 프록시 주소(http://localhost:10000/...)이어도 Location 헤더는 GOOGLE_REDIRECT_URI의 origin(https://mathlens-tvs5.onrender.com)으로 시작해야 한다', async () => {
+      process.env.GOOGLE_REDIRECT_URI = 'https://mathlens-tvs5.onrender.com/api/auth/google/callback';
+
+      global.fetch = jest
+        .fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ access_token: 'google_token_render_test' }),
+        } as unknown as Response)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            email: 'render_user@mathlens.test',
+            email_verified: true,
+            name: '배포테스트',
+            sub: 'google_sub_render_10000',
+          }),
+        } as unknown as Response);
+
+      // Render 리버스 프록시 환경처럼 내부 컨테이너 주소(localhost:10000)로 들어온 요청 모사
+      const req = new NextRequest(
+        'http://localhost:10000/api/auth/google/callback?code=mock_code&state=valid_state',
+        {
+          headers: {
+            cookie: 'oauth_state=valid_state',
+          },
+        }
+      );
+
+      const res = await googleCallbackRoute(req);
+      expect(res.status).toBe(302);
+
+      const location = res.headers.get('location') || '';
+      expect(
+        location.startsWith('https://mathlens-tvs5.onrender.com/auth/callback#')
+      ).toBe(true);
     });
 
     it('신규 사용자 로그인 시 계정을 생성하고 /auth/callback 해시(#)로 토큰을 전달해야 한다', async () => {
